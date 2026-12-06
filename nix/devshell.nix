@@ -9,8 +9,17 @@ let
   ndkVersion = "28.2.13676358";
 
   android = pkgs.androidenv.composeAndroidPackages {
-    platformVersions = [ platformVersion ];
+    platformVersions = [
+      platformVersion
+      # just_audio and audio_session hardcode compileSdk = 35 instead of
+      # following Flutter's; drop this once they no longer do.
+      "35"
+    ];
     buildToolsVersions = [ buildToolsVersion ];
+    # package:jni (pulled by shared_preferences_android) builds native code
+    # with the SDK's CMake, at the version AGP defaults to.
+    includeCmake = true;
+    cmakeVersions = [ "3.22.1" ];
     includeNDK = true;
     ndkVersions = [ ndkVersion ];
     includeEmulator = true;

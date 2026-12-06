@@ -12,6 +12,7 @@ flutter.buildFlutterApplication {
     root = ../.;
     fileset = lib.fileset.unions [
       ../lib
+      ../assets
       ../linux
       ../pubspec.yaml
       ../pubspec.lock

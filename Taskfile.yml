@@ -21,7 +21,7 @@ tasks:
   run:
     desc: "Run the app; device after --, e.g. task run -- chrome (default: linux)"
     cmds:
-      - flutter run -d {{.CLI_ARGS | default "linux"}}
+      - flutter run -d {{.CLI_ARGS | default "linux"}} $(test -f .env && echo --dart-define-from-file=.env)
 
   emulator:
     desc: Boot the Pixel 10 AVD; extra args after -- go to the emulator
