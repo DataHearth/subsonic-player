@@ -1,0 +1,34 @@
+version: "3"
+
+tasks:
+  default:
+    silent: true
+    cmds:
+      - task --list
+
+  format:
+    desc: Format Dart and Nix files (treefmt)
+    cmds:
+      - treefmt
+
+  check:
+    desc: Format check, static analysis and tests (what CI runs)
+    cmds:
+      - dart format --output=none --set-exit-if-changed .
+      - flutter analyze
+      - flutter test
+
+  run:
+    desc: "Run the app; device after --, e.g. task run -- chrome (default: linux)"
+    cmds:
+      - flutter run -d {{.CLI_ARGS | default "linux"}}
+
+  emulator:
+    desc: Boot the Pixel 10 AVD; extra args after -- go to the emulator
+    cmds:
+      - emulator -avd pixel_10_api36 -no-snapshot-save {{.CLI_ARGS}}
+
+  build:apk:
+    desc: Build a debug APK
+    cmds:
+      - flutter build apk --debug
