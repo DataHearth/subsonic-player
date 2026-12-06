@@ -1,0 +1,461 @@
+import 'dart:convert';
+import 'dart:math';
+
+import 'package:crypto/crypto.dart';
+import 'package:http/http.dart' as http;
+
+class SubsonicError implements Exception {
+  SubsonicError(this.message, [this.code = 0]);
+  final String message;
+  final int code;
+  @override
+  String toString() => message;
+}
+
+typedef Json = Map<String, dynamic>;
+
+List<T> _list<T>(Object? v, T Function(Json) f) => [
+  for (final e in (v as List? ?? const [])) f(e as Json),
+];
+
+class Song {
+  Song.fromJson(Json j)
+    : id = '${j['id']}',
+      title = j['title'] as String? ?? '',
+      artist = j['artist'] as String? ?? '',
+      album = j['album'] as String? ?? '',
+      albumId = j['albumId']?.toString(),
+      artistId = j['artistId']?.toString(),
+      coverArt = j['coverArt']?.toString(),
+      duration = (j['duration'] as num?)?.toInt() ?? 0,
+      track = (j['track'] as num?)?.toInt(),
+      year = (j['year'] as num?)?.toInt(),
+      suffix = j['suffix'] as String?,
+      contentType = j['contentType'] as String?,
+      bitRate = (j['bitRate'] as num?)?.toInt(),
+      bitDepth = (j['bitDepth'] as num?)?.toInt(),
+      samplingRate = (j['samplingRate'] as num?)?.toInt(),
+      bpm = (j['bpm'] as num?)?.toInt(),
+      genre = j['genre'] as String?,
+      starred = j['starred'] != null;
+
+  final String id, title, artist, album;
+  final String? albumId, artistId, coverArt, suffix, contentType, genre;
+  final int duration;
+  final int? track, year, bitRate, bitDepth, samplingRate;
+
+  /// OpenSubsonic only, and only when the file is tagged; 0 means unknown.
+  final int? bpm;
+  bool starred;
+
+  /// "FLAC 16/44.1", "MP3 320", as shown in the canvas' format chips.
+  String get format {
+    final s = (suffix ?? '').toUpperCase();
+    if (bitDepth != null && samplingRate != null && bitDepth! > 0) {
+      final khz = samplingRate! / 1000;
+      final k = khz == khz.roundToDouble() ? '${khz.round()}' : '$khz';
+      return '$s $bitDepth/$k';
+    }
+    return bitRate != null ? '$s $bitRate' : s;
+  }
+}
+
+class Album {
+  Album.fromJson(Json j)
+    : id = '${j['id']}',
+      name = (j['name'] ?? j['title'] ?? j['album']) as String? ?? '',
+      artist = j['artist'] as String? ?? '',
+      artistId = j['artistId']?.toString(),
+      coverArt = j['coverArt']?.toString(),
+      songCount = (j['songCount'] as num?)?.toInt() ?? 0,
+      duration = (j['duration'] as num?)?.toInt() ?? 0,
+      year = (j['year'] as num?)?.toInt(),
+      genre = j['genre'] as String?,
+      created = DateTime.tryParse(j['created'] as String? ?? ''),
+      played = DateTime.tryParse(j['played'] as String? ?? ''),
+      starred = j['starred'] != null,
+      songs = _list(j['song'], Song.fromJson);
+
+  final String id, name, artist;
+  final String? artistId, coverArt, genre;
+  final int songCount, duration;
+  final int? year;
+  final DateTime? created, played;
+  bool starred;
+  final List<Song> songs;
+}
+
+class Artist {
+  Artist.fromJson(Json j)
+    : id = '${j['id']}',
+      name = j['name'] as String? ?? '',
+      coverArt = j['coverArt']?.toString(),
+      albumCount = (j['albumCount'] as num?)?.toInt() ?? 0,
+      starred = j['starred'] != null,
+      albums = _list(j['album'], Album.fromJson);
+
+  final String id, name;
+  final String? coverArt;
+  final int albumCount;
+  bool starred;
+  final List<Album> albums;
+}
+
+class Playlist {
+  Playlist.fromJson(Json j)
+    : id = '${j['id']}',
+      name = j['name'] as String? ?? '',
+      owner = j['owner'] as String?,
+      comment = j['comment'] as String?,
+      coverArt = j['coverArt']?.toString(),
+      songCount = (j['songCount'] as num?)?.toInt() ?? 0,
+      duration = (j['duration'] as num?)?.toInt() ?? 0,
+      songs = _list(j['entry'], Song.fromJson);
+
+  final String id, name;
+  final String? owner, comment, coverArt;
+  final int songCount, duration;
+  final List<Song> songs;
+}
+
+class Station {
+  Station.fromJson(Json j)
+    : id = '${j['id']}',
+      name = j['name'] as String? ?? '',
+      streamUrl = j['streamUrl'] as String? ?? '',
+      homePageUrl = j['homePageUrl'] as String?;
+
+  final String id, name, streamUrl;
+  final String? homePageUrl;
+}
+
+class Genre {
+  Genre.fromJson(Json j)
+    : name = j['value'] as String? ?? '',
+      albumCount = (j['albumCount'] as num?)?.toInt() ?? 0,
+      songCount = (j['songCount'] as num?)?.toInt() ?? 0;
+
+  final String name;
+  final int albumCount, songCount;
+}
+
+class LyricLine {
+  LyricLine(this.start, this.text);
+
+  /// Null when the lyrics are not time-synced.
+  final Duration? start;
+  final String text;
+}
+
+class SearchResult {
+  SearchResult(this.artists, this.albums, this.songs);
+  final List<Artist> artists;
+  final List<Album> albums;
+  final List<Song> songs;
+  bool get isEmpty => artists.isEmpty && albums.isEmpty && songs.isEmpty;
+}
+
+/// Subsonic REST client (API 1.16.1, with the OpenSubsonic additions it can
+/// use). Three ways to authenticate, the first that is set wins: [apiKey]
+/// (OpenSubsonic), [salt] + [token], then the legacy clear [password].
+class Subsonic {
+  Subsonic({
+    required String base,
+    this.user = '',
+    this.salt,
+    this.token,
+    this.password,
+    this.apiKey,
+    http.Client? client,
+  }) : base = base.trim().replaceAll(RegExp(r'/+$'), ''),
+       _http = client ?? http.Client();
+
+  factory Subsonic.login(
+    String base,
+    String user,
+    String secret, {
+    bool legacy = false,
+  }) {
+    if (user.trim().isEmpty) return Subsonic(base: base, apiKey: secret);
+    if (legacy) {
+      return Subsonic(base: base, user: user.trim(), password: secret);
+    }
+    final salt = [
+      for (var i = 0; i < 12; i++)
+        Random.secure().nextInt(36).toRadixString(36),
+    ].join();
+    return Subsonic(
+      base: base,
+      user: user.trim(),
+      salt: salt,
+      token: md5.convert(utf8.encode(secret + salt)).toString(),
+    );
+  }
+
+  final String base, user;
+  final String? salt, token, password, apiKey;
+  final http.Client _http;
+
+  Json toJson() => {
+    'base': base,
+    'user': user,
+    'salt': ?salt,
+    'token': ?token,
+    'password': ?password,
+    'apiKey': ?apiKey,
+  };
+
+  factory Subsonic.fromJson(Json j) => Subsonic(
+    base: j['base'] as String,
+    user: j['user'] as String? ?? '',
+    salt: j['salt'] as String?,
+    token: j['token'] as String?,
+    password: j['password'] as String?,
+    apiKey: j['apiKey'] as String?,
+  );
+
+  Uri uri(String method, [Map<String, Object?> params = const {}]) {
+    final q = <String, dynamic>{
+      'v': '1.16.1',
+      'c': 'undertone',
+      'f': 'json',
+      if (apiKey != null)
+        'apiKey': apiKey
+      else ...{
+        'u': user,
+        if (token != null) ...{
+          't': token,
+          's': salt,
+        } else
+          'p':
+              'enc:${utf8.encode(password ?? '').map((b) => b.toRadixString(16).padLeft(2, '0')).join()}',
+      },
+      for (final e in params.entries)
+        if (e.value != null)
+          e.key: e.value is Iterable
+              ? [for (final v in e.value as Iterable) '$v']
+              : '${e.value}',
+    };
+    return Uri.parse('$base/rest/$method.view').replace(queryParameters: q);
+  }
+
+  Future<Json> call(
+    String method, [
+    Map<String, Object?> params = const {},
+  ]) async {
+    final http.Response res;
+    try {
+      res = await _http
+          .get(uri(method, params))
+          .timeout(const Duration(seconds: 20));
+    } on Exception catch (e) {
+      throw SubsonicError('Can’t reach the server ($e)');
+    }
+    final Object? body;
+    try {
+      body = jsonDecode(utf8.decode(res.bodyBytes));
+    } on FormatException {
+      throw SubsonicError(
+        'This address doesn’t answer like a Subsonic server (HTTP ${res.statusCode}).',
+      );
+    }
+    final r = body is Json ? body['subsonic-response'] : null;
+    if (r is! Json) throw SubsonicError('Unexpected answer from the server.');
+    if (r['status'] != 'ok') {
+      final e = r['error'] as Json? ?? const {};
+      throw SubsonicError(
+        e['message'] as String? ?? 'Server error',
+        (e['code'] as num?)?.toInt() ?? 0,
+      );
+    }
+    return r;
+  }
+
+  String coverUrl(String? id, [int size = 300]) =>
+      id == null ? '' : uri('getCoverArt', {'id': id, 'size': size}).toString();
+
+  /// [maxBitRate] 0 or null asks for the original file.
+  String streamUrl(String id, {String? format, int? maxBitRate}) => uri(
+    'stream',
+    {'id': id, 'format': format, 'maxBitRate': maxBitRate},
+  ).toString();
+
+  Future<void> ping() => call('ping');
+
+  /// [type]: newest, recent, frequent, random, alphabeticalByName,
+  /// alphabeticalByArtist, starred, byYear, byGenre.
+  Future<List<Album>> albums(
+    String type, {
+    int size = 50,
+    int offset = 0,
+    String? genre,
+    int? fromYear,
+    int? toYear,
+  }) async => _list(
+    ((await call('getAlbumList2', {
+          'type': type,
+          'size': size,
+          'offset': offset,
+          'genre': genre,
+          'fromYear': fromYear,
+          'toYear': toYear,
+        }))['albumList2']
+        as Json?)?['album'],
+    Album.fromJson,
+  );
+
+  Future<Album> album(String id) async =>
+      Album.fromJson((await call('getAlbum', {'id': id}))['album'] as Json);
+
+  Future<List<Artist>> artists() async => [
+    for (final i
+        in ((await call('getArtists'))['artists'] as Json?)?['index']
+                as List? ??
+            const [])
+      ..._list((i as Json)['artist'], Artist.fromJson),
+  ];
+
+  Future<Artist> artist(String id) async =>
+      Artist.fromJson((await call('getArtist', {'id': id}))['artist'] as Json);
+
+  Future<List<Song>> topSongs(String artistName, {int count = 10}) async =>
+      _list(
+        ((await call('getTopSongs', {
+              'artist': artistName,
+              'count': count,
+            }))['topSongs']
+            as Json?)?['song'],
+        Song.fromJson,
+      );
+
+  Future<List<Playlist>> playlists() async => _list(
+    ((await call('getPlaylists'))['playlists'] as Json?)?['playlist'],
+    Playlist.fromJson,
+  );
+
+  Future<Playlist> playlist(String id) async => Playlist.fromJson(
+    (await call('getPlaylist', {'id': id}))['playlist'] as Json,
+  );
+
+  Future<void> createPlaylist(String name, [List<String> songIds = const []]) =>
+      call('createPlaylist', {'name': name, 'songId': songIds});
+
+  Future<void> addToPlaylist(String playlistId, List<String> songIds) => call(
+    'updatePlaylist',
+    {'playlistId': playlistId, 'songIdToAdd': songIds},
+  );
+
+  Future<void> deletePlaylist(String id) => call('deletePlaylist', {'id': id});
+
+  Future<SearchResult> starred() async {
+    final r = (await call('getStarred2'))['starred2'] as Json? ?? const {};
+    return SearchResult(
+      _list(r['artist'], Artist.fromJson),
+      _list(r['album'], Album.fromJson),
+      _list(r['song'], Song.fromJson),
+    );
+  }
+
+  Future<void> star({
+    String? id,
+    String? albumId,
+    String? artistId,
+    bool on = true,
+  }) => call(on ? 'star' : 'unstar', {
+    'id': id,
+    'albumId': albumId,
+    'artistId': artistId,
+  });
+
+  Future<SearchResult> search(String query, {int count = 20}) async {
+    final r =
+        (await call('search3', {
+              'query': query,
+              'artistCount': count,
+              'albumCount': count,
+              'songCount': count,
+            }))['searchResult3']
+            as Json? ??
+        const {};
+    return SearchResult(
+      _list(r['artist'], Artist.fromJson),
+      _list(r['album'], Album.fromJson),
+      _list(r['song'], Song.fromJson),
+    );
+  }
+
+  Future<List<Genre>> genres() async => _list(
+    ((await call('getGenres'))['genres'] as Json?)?['genre'],
+    Genre.fromJson,
+  );
+
+  Future<List<Song>> randomSongs({
+    int size = 50,
+    String? genre,
+    int? fromYear,
+    int? toYear,
+  }) async => _list(
+    ((await call('getRandomSongs', {
+          'size': size,
+          'genre': genre,
+          'fromYear': fromYear,
+          'toYear': toYear,
+        }))['randomSongs']
+        as Json?)?['song'],
+    Song.fromJson,
+  );
+
+  /// [id] is a song, album or artist id.
+  Future<List<Song>> similarSongs(String id, {int count = 50}) async => _list(
+    ((await call('getSimilarSongs', {'id': id, 'count': count}))['similarSongs']
+        as Json?)?['song'],
+    Song.fromJson,
+  );
+
+  Future<List<Station>> stations() async => _list(
+    ((await call('getInternetRadioStations'))['internetRadioStations']
+        as Json?)?['internetRadioStation'],
+    Station.fromJson,
+  );
+
+  Future<void> createStation(String name, String streamUrl) => call(
+    'createInternetRadioStation',
+    {'name': name, 'streamUrl': streamUrl},
+  );
+
+  Future<void> deleteStation(String id) =>
+      call('deleteInternetRadioStation', {'id': id});
+
+  Future<void> scrobble(String id, {bool submission = true}) =>
+      call('scrobble', {'id': id, 'submission': submission});
+
+  /// OpenSubsonic `getLyricsBySongId`, synced lines first; empty when the
+  /// server has none or does not implement the extension.
+  Future<List<LyricLine>> lyrics(String songId) async {
+    try {
+      final all =
+          ((await call('getLyricsBySongId', {'id': songId}))['lyricsList']
+                  as Json?)?['structuredLyrics']
+              as List? ??
+          const [];
+      if (all.isEmpty) return const [];
+      final best =
+          all.cast<Json>().where((l) => l['synced'] == true).firstOrNull ??
+          all.first as Json;
+      final synced = best['synced'] == true;
+      return [
+        for (final l in best['line'] as List? ?? const [])
+          LyricLine(
+            synced
+                ? Duration(
+                    milliseconds: ((l as Json)['start'] as num?)?.toInt() ?? 0,
+                  )
+                : null,
+            (l as Json)['value'] as String? ?? '',
+          ),
+      ];
+    } on SubsonicError {
+      return const [];
+    }
+  }
+}
