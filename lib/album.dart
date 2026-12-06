@@ -1,0 +1,451 @@
+import 'package:material_ui/material_ui.dart';
+
+import 'app.dart';
+import 'sheets.dart';
+import 'subsonic.dart';
+import 'theme.dart';
+import 'widgets.dart';
+
+/// Back button and optional "more" button on top of album, artist and
+/// playlist headers.
+class DetailBar extends StatelessWidget {
+  const DetailBar({super.key, required this.color, this.onMore});
+  final Color color;
+  final VoidCallback? onMore;
+
+  @override
+  Widget build(BuildContext context) => SizedBox(
+    height: 48,
+    child: Row(
+      mainAxisAlignment: MainAxisAlignment.spaceBetween,
+      children: [
+        IconTap(
+          Icons.arrow_back_rounded,
+          label: 'Back',
+          color: color,
+          onTap: () => Navigator.of(context).pop(),
+        ),
+        if (onMore != null)
+          IconTap(
+            Icons.more_horiz_rounded,
+            label: 'More options',
+            color: color,
+            onTap: onMore,
+          ),
+      ],
+    ),
+  );
+}
+
+class ActionCircle extends StatelessWidget {
+  const ActionCircle({super.key, required this.playing, required this.onTap});
+  final bool playing;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    final t = UT.of(context);
+    return Tap(
+      onTap: onTap,
+      label: playing ? 'Pause' : 'Play',
+      child: Container(
+        width: 48,
+        height: 48,
+        decoration: BoxDecoration(color: t.ac, shape: BoxShape.circle),
+        child: Icon(
+          playing ? Icons.pause_rounded : Icons.play_arrow_rounded,
+          size: 28,
+          color: t.onAc,
+        ),
+      ),
+    );
+  }
+}
+
+class AlbumScreen extends StatefulWidget {
+  const AlbumScreen(this.id, {super.key});
+  final String id;
+
+  @override
+  State<AlbumScreen> createState() => _AlbumScreenState();
+}
+
+class _AlbumScreenState extends State<AlbumScreen> {
+  late final Future<Album> _album = app.api!.album(widget.id);
+
+  @override
+  Widget build(BuildContext context) =>
+      Loader<Album>(future: _album, builder: (_, album) => _AlbumBody(album));
+}
+
+class _AlbumBody extends StatefulWidget {
+  const _AlbumBody(this.album);
+  final Album album;
+
+  @override
+  State<_AlbumBody> createState() => _AlbumBodyState();
+}
+
+class _AlbumBodyState extends State<_AlbumBody> {
+  Color? _art;
+  Future<Artist>? _artist;
+
+  Album get album => widget.album;
+
+  @override
+  void initState() {
+    super.initState();
+    final id = album.artistId;
+    if (id != null) _artist = app.api!.artist(id);
+    final art = album.coverArt;
+    if (art != null && app.dynamicColor) {
+      ColorScheme.fromImageProvider(provider: app.cover(art, 96))
+          .then((s) {
+            if (mounted) setState(() => _art = s.primary);
+          })
+          .catchError((Object _) {});
+    }
+  }
+
+  bool get _active => app.live == null && app.from == album.name;
+
+  Future<void> _play({int index = 0}) =>
+      app.play(album.songs, index: index, from: album.name);
+
+  void _playOrPause() => _active ? app.toggle() : _play();
+
+  @override
+  Widget build(BuildContext context) {
+    final t = UT.of(context);
+    final tint = Tint.of(t, _art);
+    final format = album.songs.firstOrNull?.format ?? '';
+    final artistId = album.artistId;
+    return ListenableBuilder(
+      listenable: app,
+      builder: (context, _) => ListView(
+        padding: const EdgeInsets.only(bottom: 24),
+        children: [
+          AnimatedContainer(
+            duration: const Duration(milliseconds: 500),
+            color: tint.bg,
+            padding: const EdgeInsets.fromLTRB(16, 0, 16, 12),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                DetailBar(
+                  color: tint.ink,
+                  onMore: () => showMoreSheet(context, album: album),
+                ),
+                const SizedBox(height: 14),
+                Center(
+                  child: Container(
+                    width: 232,
+                    height: 232,
+                    decoration: BoxDecoration(
+                      borderRadius: BorderRadius.circular(6),
+                      boxShadow: const [
+                        BoxShadow(
+                          color: Color(0x59000000),
+                          blurRadius: 40,
+                          offset: Offset(0, 16),
+                        ),
+                      ],
+                    ),
+                    child: Cover(album.coverArt, size: 232, radius: 6),
+                  ),
+                ),
+                const SizedBox(height: 14),
+                Text(
+                  album.name,
+                  style: ts(
+                    26,
+                    800,
+                    display: true,
+                    height: 1.1,
+                    color: tint.ink,
+                  ),
+                ),
+                const SizedBox(height: 6),
+                Tap(
+                  onTap: artistId == null
+                      ? null
+                      : () => push(context, ArtistScreen(artistId)),
+                  child: Text(
+                    album.artist,
+                    style: ts(15, 600, color: tint.ink),
+                  ),
+                ),
+                const SizedBox(height: 6),
+                Wrap(
+                  crossAxisAlignment: WrapCrossAlignment.center,
+                  spacing: 8,
+                  runSpacing: 6,
+                  children: [
+                    Text(
+                      [
+                        'Album',
+                        if (album.year != null) '${album.year}',
+                        tracksMeta(album.songs.length, album.duration),
+                      ].join(' · '),
+                      style: ts(13, 400, color: tint.ink2),
+                    ),
+                    if (format.isNotEmpty)
+                      Container(
+                        padding: const EdgeInsets.symmetric(
+                          horizontal: 7,
+                          vertical: 2,
+                        ),
+                        decoration: BoxDecoration(
+                          borderRadius: BorderRadius.circular(6),
+                          border: Border.all(color: tint.ink2),
+                        ),
+                        child: Text(
+                          format,
+                          style: ts(11, 700, color: tint.ink, spacing: 0.3),
+                        ),
+                      ),
+                  ],
+                ),
+                const SizedBox(height: 14),
+                Row(
+                  children: [
+                    Transform.translate(
+                      offset: const Offset(-10, 0),
+                      child: Row(
+                        children: [
+                          IconTap(
+                            album.starred
+                                ? Icons.favorite_rounded
+                                : Icons.favorite_border_rounded,
+                            label: 'Like album',
+                            color: tint.ink,
+                            onTap: () => app.toggleStarAlbum(album),
+                          ),
+                          IconTap(
+                            Icons.arrow_circle_down_rounded,
+                            label: 'Download album',
+                            color: tint.ink,
+                            onTap: () => unwired('Download album'),
+                          ),
+                        ],
+                      ),
+                    ),
+                    const Spacer(),
+                    IconTap(
+                      Icons.shuffle_rounded,
+                      label: 'Shuffle',
+                      size: 22,
+                      color: app.shuffle ? t.acTx : tint.ink,
+                      onTap: app.toggleShuffle,
+                    ),
+                    ActionCircle(
+                      playing: _active && app.playing,
+                      onTap: _playOrPause,
+                    ),
+                  ],
+                ),
+              ],
+            ),
+          ),
+          Padding(
+            padding: const EdgeInsets.fromLTRB(16, 8, 16, 0),
+            child: Column(
+              children: [
+                for (var i = 0; i < album.songs.length; i++)
+                  SongRow(
+                    album.songs[i],
+                    number: album.songs[i].track ?? i + 1,
+                    onTap: () => _play(index: i),
+                    onMore: () => showMoreSheet(context, song: album.songs[i]),
+                  ),
+              ],
+            ),
+          ),
+          if (_artist != null) _moreBy(context, t),
+        ],
+      ),
+    );
+  }
+
+  // UNWIRED: the canvas' "Fans also play" lists albums from similar artists;
+  // there is no such source, so this shows other albums by the same artist.
+  Widget _moreBy(BuildContext context, UT t) => FutureBuilder<Artist>(
+    future: _artist,
+    builder: (context, snap) {
+      final others = [
+        for (final a in snap.data?.albums ?? const <Album>[])
+          if (a.id != album.id) a,
+      ];
+      if (others.isEmpty) return const SizedBox.shrink();
+      return Padding(
+        padding: const EdgeInsets.only(top: 20),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Padding(
+              padding: const EdgeInsets.symmetric(horizontal: 16),
+              child: Text('More by ${album.artist}', style: hSection(t)),
+            ),
+            const SizedBox(height: 12),
+            SizedBox(
+              height: 178,
+              child: ListView.separated(
+                scrollDirection: Axis.horizontal,
+                padding: const EdgeInsets.symmetric(horizontal: 16),
+                itemCount: others.length,
+                separatorBuilder: (_, _) => const SizedBox(width: 12),
+                itemBuilder: (context, i) => _AlbumTile(
+                  others[i],
+                  width: 120,
+                  onTap: () => push(context, AlbumScreen(others[i].id)),
+                ),
+              ),
+            ),
+          ],
+        ),
+      );
+    },
+  );
+}
+
+class _AlbumTile extends StatelessWidget {
+  const _AlbumTile(this.album, {this.width, required this.onTap});
+  final Album album;
+  final double? width;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    final cover = width == null
+        ? AspectRatio(aspectRatio: 1, child: Cover(album.coverArt, radius: 6))
+        : Cover(album.coverArt, size: width, radius: 6);
+    return Tap(
+      onTap: onTap,
+      child: SizedBox(
+        width: width,
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            cover,
+            const SizedBox(height: 6),
+            TwoLine(
+              album.name,
+              album.year?.toString() ?? album.artist,
+              size: 13,
+              gap: 0,
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+class ArtistScreen extends StatefulWidget {
+  const ArtistScreen(this.id, {super.key});
+  final String id;
+
+  @override
+  State<ArtistScreen> createState() => _ArtistScreenState();
+}
+
+class _ArtistScreenState extends State<ArtistScreen> {
+  late final Future<(Artist, List<Song>)> _data = _load();
+
+  Future<(Artist, List<Song>)> _load() async {
+    final artist = await app.api!.artist(widget.id);
+    var top = <Song>[];
+    try {
+      top = await app.api!.topSongs(artist.name);
+    } on SubsonicError {
+      // Top songs need a last.fm-style agent on the server; many have none.
+    }
+    return (artist, top);
+  }
+
+  @override
+  Widget build(BuildContext context) => Loader<(Artist, List<Song>)>(
+    future: _data,
+    builder: (context, data) => _ArtistBody(data.$1, data.$2),
+  );
+}
+
+class _ArtistBody extends StatelessWidget {
+  const _ArtistBody(this.artist, this.top);
+  final Artist artist;
+  final List<Song> top;
+
+  Future<void> _shuffle() async {
+    await app.play(top, from: artist.name);
+    if (!app.shuffle) await app.toggleShuffle();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final t = UT.of(context);
+    final count = artist.albums.length;
+    return CustomScrollView(
+      slivers: [
+        SliverToBoxAdapter(
+          child: Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 16),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                DetailBar(color: t.tx),
+                const SizedBox(height: 14),
+                Text(
+                  artist.name,
+                  style: ts(26, 800, display: true, height: 1.1, color: t.tx),
+                ),
+                const SizedBox(height: 6),
+                Text(
+                  '$count ${count == 1 ? 'album' : 'albums'}',
+                  style: ts(13, 400, color: t.tx2),
+                ),
+                if (top.isNotEmpty) ...[
+                  const SizedBox(height: 14),
+                  Row(
+                    children: [
+                      PillButton(
+                        'Play',
+                        icon: Icons.play_arrow_rounded,
+                        onTap: () => app.play(top, from: artist.name),
+                      ),
+                      const SizedBox(width: 8),
+                      PillButton(
+                        'Shuffle',
+                        icon: Icons.shuffle_rounded,
+                        filled: false,
+                        onTap: _shuffle,
+                      ),
+                    ],
+                  ),
+                ],
+                const SizedBox(height: 20),
+                Text('Albums', style: hSection(t)),
+                const SizedBox(height: 12),
+              ],
+            ),
+          ),
+        ),
+        SliverPadding(
+          padding: const EdgeInsets.fromLTRB(16, 0, 16, 24),
+          sliver: SliverGrid.builder(
+            gridDelegate: const SliverGridDelegateWithFixedCrossAxisCount(
+              crossAxisCount: 2,
+              mainAxisSpacing: 16,
+              crossAxisSpacing: 12,
+              childAspectRatio: 0.76,
+            ),
+            itemCount: count,
+            itemBuilder: (context, i) => _AlbumTile(
+              artist.albums[i],
+              onTap: () => push(context, AlbumScreen(artist.albums[i].id)),
+            ),
+          ),
+        ),
+      ],
+    );
+  }
+}

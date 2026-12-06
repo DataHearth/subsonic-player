@@ -1,0 +1,256 @@
+import 'package:material_ui/material_ui.dart';
+
+import 'album.dart';
+import 'app.dart';
+import 'subsonic.dart';
+import 'theme.dart';
+import 'unwired.dart';
+import 'widgets.dart';
+
+class _Data {
+  const _Data(this.title, this.desc, this.meta, this.songs, {this.coverArt});
+  final String title, desc, meta;
+  final List<Song> songs;
+  final String? coverArt;
+}
+
+class PlaylistScreen extends StatefulWidget {
+  /// A playlist stored on the server.
+  const PlaylistScreen.server(String this.id, {super.key})
+    : liked = false,
+      mix = null;
+
+  /// The starred songs ("Liked songs").
+  const PlaylistScreen.liked({super.key}) : id = null, liked = true, mix = null;
+
+  /// A "Made for you" mix or radio from `unwired.dart`.
+  const PlaylistScreen.mix(Mix this.mix, {super.key})
+    : id = null,
+      liked = false;
+
+  final String? id;
+  final bool liked;
+  final Mix? mix;
+
+  @override
+  State<PlaylistScreen> createState() => _PlaylistScreenState();
+}
+
+class _PlaylistScreenState extends State<PlaylistScreen> {
+  late final Future<_Data> _data = _load();
+
+  Future<_Data> _load() async {
+    final api = app.api!;
+    final mix = widget.mix;
+    if (mix != null) {
+      // UNWIRED: a mix is random songs standing in for a selection based on
+      // listening taste, which needs a recommendation engine.
+      final songs = await api.randomSongs(size: 30);
+      final minutes = (songs.fold(0, (a, s) => a + s.duration) / 60).round();
+      return _Data(
+        mix.name,
+        mix.who,
+        mix.radio
+            ? 'Endless radio'
+            : 'Made for you · ${songs.length} songs · $minutes min',
+        songs,
+      );
+    }
+    if (widget.liked) {
+      final songs = (await api.starred()).songs;
+      return _Data(
+        'Liked songs',
+        'Everything you’ve hearted.',
+        '${songs.length} ${songs.length == 1 ? 'song' : 'songs'}',
+        songs,
+      );
+    }
+    final p = await api.playlist(widget.id!);
+    return _Data(
+      p.name,
+      p.comment ?? '',
+      tracksMeta(p.songs.length, p.duration),
+      p.songs,
+      coverArt: p.coverArt,
+    );
+  }
+
+  @override
+  Widget build(BuildContext context) => Loader<_Data>(
+    future: _data,
+    builder: (_, data) => _Body(data, mix: widget.mix, liked: widget.liked),
+  );
+}
+
+class _Body extends StatelessWidget {
+  const _Body(this.data, {required this.mix, required this.liked});
+  final _Data data;
+  final Mix? mix;
+  final bool liked;
+
+  bool get _active => app.live == null && app.from == data.title;
+
+  Future<void> _play({int index = 0}) =>
+      app.play(data.songs, index: index, from: data.title);
+
+  Widget _tile(UT t) {
+    final m = mix;
+    if (m != null) {
+      return Container(
+        color: m.bg,
+        padding: const EdgeInsets.all(18),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          mainAxisAlignment: MainAxisAlignment.spaceBetween,
+          children: [
+            Text(
+              m.eyebrow.toUpperCase(),
+              style: ts(13, 700, color: m.ink, spacing: 1.4),
+            ),
+            if (m.n != null)
+              Text(
+                m.n!,
+                style: ts(96, 800, display: true, height: 0.85, color: m.ink),
+              )
+            else
+              Icon(m.icon, size: 72, color: m.ink),
+          ],
+        ),
+      );
+    }
+    if (liked) {
+      return ColoredBox(
+        color: t.ac,
+        child: Center(
+          child: Icon(Icons.favorite_rounded, size: 88, color: t.onAc),
+        ),
+      );
+    }
+    return Cover(data.coverArt, size: 220, radius: 8);
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final t = UT.of(context);
+    final tint = mix != null && app.dynamicColor
+        ? Tint.of(t, mix!.bg)
+        : Tint.of(t, null);
+    final radio = mix?.radio ?? false;
+    return ListenableBuilder(
+      listenable: app,
+      builder: (context, _) => ListView(
+        padding: const EdgeInsets.only(bottom: 24),
+        children: [
+          AnimatedContainer(
+            duration: const Duration(milliseconds: 500),
+            color: tint.bg,
+            padding: const EdgeInsets.fromLTRB(16, 0, 16, 12),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                DetailBar(
+                  color: tint.ink,
+                  onMore: () => unwired('Playlist options'),
+                ),
+                const SizedBox(height: 14),
+                Center(
+                  child: Container(
+                    width: 220,
+                    height: 220,
+                    clipBehavior: Clip.antiAlias,
+                    decoration: BoxDecoration(
+                      borderRadius: BorderRadius.circular(8),
+                      boxShadow: const [
+                        BoxShadow(
+                          color: Color(0x59000000),
+                          blurRadius: 40,
+                          offset: Offset(0, 16),
+                        ),
+                      ],
+                    ),
+                    child: _tile(t),
+                  ),
+                ),
+                const SizedBox(height: 14),
+                Text(
+                  data.title,
+                  style: ts(
+                    26,
+                    800,
+                    display: true,
+                    height: 1.1,
+                    color: tint.ink,
+                  ),
+                ),
+                if (data.desc.isNotEmpty) ...[
+                  const SizedBox(height: 6),
+                  Text(
+                    data.desc,
+                    style: ts(14, 400, height: 1.45, color: tint.ink2),
+                  ),
+                ],
+                const SizedBox(height: 6),
+                Text(data.meta, style: ts(13, 400, color: tint.ink2)),
+                const SizedBox(height: 14),
+                Row(
+                  children: [
+                    if (!radio)
+                      Transform.translate(
+                        offset: const Offset(-10, 0),
+                        child: IconTap(
+                          Icons.arrow_circle_down_rounded,
+                          label: 'Download playlist',
+                          color: tint.ink,
+                          onTap: () => unwired('Download playlist'),
+                        ),
+                      ),
+                    const Spacer(),
+                    if (!radio)
+                      IconTap(
+                        Icons.shuffle_rounded,
+                        label: 'Shuffle',
+                        size: 22,
+                        color: app.shuffle ? t.acTx : tint.ink,
+                        onTap: app.toggleShuffle,
+                      ),
+                    if (data.songs.isNotEmpty)
+                      ActionCircle(
+                        playing: _active && app.playing,
+                        onTap: _active ? app.toggle : _play,
+                      ),
+                  ],
+                ),
+              ],
+            ),
+          ),
+          Padding(
+            padding: const EdgeInsets.fromLTRB(16, 8, 16, 0),
+            child: data.songs.isEmpty
+                ? Container(
+                    margin: const EdgeInsets.symmetric(vertical: 8),
+                    padding: const EdgeInsets.all(20),
+                    width: double.infinity,
+                    decoration: BoxDecoration(
+                      color: t.s1,
+                      borderRadius: BorderRadius.circular(12),
+                    ),
+                    child: Text(
+                      liked
+                          ? 'Nothing liked yet. Heart a song to find it here.'
+                          : 'Empty for now. Add songs from the ⋯ menu on any song or album.',
+                      textAlign: TextAlign.center,
+                      style: ts(14, 400, height: 1.45, color: t.tx2),
+                    ),
+                  )
+                : Column(
+                    children: [
+                      for (var i = 0; i < data.songs.length; i++)
+                        SongRow(data.songs[i], onTap: () => _play(index: i)),
+                    ],
+                  ),
+          ),
+        ],
+      ),
+    );
+  }
+}

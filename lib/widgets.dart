@@ -1,0 +1,966 @@
+import 'package:material_ui/material_ui.dart';
+
+import 'app.dart';
+import 'subsonic.dart';
+import 'theme.dart';
+
+/// A button with no Material ink, like the canvas' bare `<button>`s.
+class Tap extends StatelessWidget {
+  const Tap({super.key, required this.onTap, required this.child, this.label});
+  final VoidCallback? onTap;
+  final Widget child;
+  final String? label;
+
+  @override
+  Widget build(BuildContext context) => Semantics(
+    button: true,
+    label: label,
+    child: GestureDetector(
+      behavior: HitTestBehavior.opaque,
+      onTap: onTap,
+      child: child,
+    ),
+  );
+}
+
+/// A 44×44 icon button, the canvas' minimum touch target.
+class IconTap extends StatelessWidget {
+  const IconTap(
+    this.icon, {
+    super.key,
+    required this.onTap,
+    required this.label,
+    this.color,
+    this.size = 24,
+    this.box = 44,
+  });
+  final IconData icon;
+  final VoidCallback? onTap;
+  final String label;
+  final Color? color;
+  final double size, box;
+
+  @override
+  Widget build(BuildContext context) => Tap(
+    onTap: onTap,
+    label: label,
+    child: SizedBox(
+      width: box,
+      height: box,
+      child: Icon(icon, size: size, color: color ?? UT.of(context).tx),
+    ),
+  );
+}
+
+/// A title over one line of detail, each cut with an ellipsis.
+class TwoLine extends StatelessWidget {
+  const TwoLine(
+    this.title,
+    this.sub, {
+    super.key,
+    this.size = 15,
+    this.weight = 600,
+    this.gap = 2,
+    this.color,
+    this.subColor,
+  });
+  final String title, sub;
+  final double size, gap;
+  final int weight;
+  final Color? color, subColor;
+
+  @override
+  Widget build(BuildContext context) {
+    final t = UT.of(context);
+    return Column(
+      mainAxisSize: MainAxisSize.min,
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Text(
+          title,
+          maxLines: 1,
+          overflow: TextOverflow.ellipsis,
+          style: ts(size, weight, color: color ?? t.tx),
+        ),
+        SizedBox(height: gap),
+        Text(
+          sub,
+          maxLines: 1,
+          overflow: TextOverflow.ellipsis,
+          style: ts(12, 400, color: subColor ?? t.tx2),
+        ),
+      ],
+    );
+  }
+}
+
+/// A list row: [leading], a [TwoLine] label, then [trailing].
+class MediaRow extends StatelessWidget {
+  const MediaRow({
+    super.key,
+    required this.leading,
+    required this.title,
+    required this.sub,
+    required this.onTap,
+    this.trailing = const [],
+    this.minHeight = 60,
+    this.gap = 12,
+    this.labelGap = 2,
+    this.color,
+    this.subColor,
+  });
+  final Widget leading;
+  final String title, sub;
+  final VoidCallback? onTap;
+  final List<Widget> trailing;
+  final double minHeight, gap, labelGap;
+  final Color? color, subColor;
+
+  @override
+  Widget build(BuildContext context) => Tap(
+    onTap: onTap,
+    child: ConstrainedBox(
+      constraints: BoxConstraints(minHeight: minHeight),
+      child: Row(
+        children: [
+          leading,
+          SizedBox(width: gap),
+          Expanded(
+            child: TwoLine(
+              title,
+              sub,
+              gap: labelGap,
+              color: color,
+              subColor: subColor,
+            ),
+          ),
+          ...trailing,
+        ],
+      ),
+    ),
+  );
+}
+
+/// A song in a list, led by its [number] or else its cover; the one being
+/// played is in the accent colour with the equalizer bars.
+class SongRow extends StatelessWidget {
+  const SongRow(
+    this.song, {
+    super.key,
+    required this.onTap,
+    this.number,
+    this.onMore,
+  });
+  final Song song;
+  final VoidCallback onTap;
+  final int? number;
+  final VoidCallback? onMore;
+
+  @override
+  Widget build(BuildContext context) {
+    final t = UT.of(context);
+    final now = app.current?.id == song.id && app.live == null;
+    final bars = EqBars(color: t.acTx, running: app.playing);
+    return MediaRow(
+      onTap: onTap,
+      minHeight: number == null ? 60 : 56,
+      gap: number == null ? 12 : 14,
+      leading: number == null
+          ? Cover(song.coverArt, size: 44, radius: 4)
+          : SizedBox(
+              width: 20,
+              child: now
+                  ? Align(alignment: Alignment.centerRight, child: bars)
+                  : Text(
+                      '$number',
+                      textAlign: TextAlign.right,
+                      style: ts(14, 400, color: t.tx3).copyWith(
+                        fontFeatures: const [FontFeature.tabularFigures()],
+                      ),
+                    ),
+            ),
+      title: song.title,
+      sub: song.artist,
+      color: now ? t.acTx : null,
+      trailing: [
+        if (number != null)
+          const SizedBox(width: 8)
+        else if (now) ...[
+          bars,
+          const SizedBox(width: 12),
+        ],
+        Text(clockS(song.duration), style: ts(13, 400, color: t.tx3)),
+        if (onMore != null)
+          IconTap(
+            Icons.more_vert_rounded,
+            label: 'More options',
+            size: 20,
+            box: 40,
+            color: t.tx3,
+            onTap: onMore,
+          ),
+      ],
+    );
+  }
+}
+
+/// Cover art from the server, or a flat placeholder tile.
+class Cover extends StatelessWidget {
+  const Cover(
+    this.artId, {
+    super.key,
+    this.size,
+    this.radius = 4,
+    this.icon = Icons.music_note_rounded,
+  });
+  final String? artId;
+
+  /// Null fills the parent (use inside an AspectRatio or a sized box).
+  final double? size;
+  final double radius;
+  final IconData icon;
+
+  @override
+  Widget build(BuildContext context) {
+    final t = UT.of(context);
+    final placeholder = ColoredBox(
+      color: t.s3,
+      child: Center(
+        child: Icon(icon, color: t.tx3, size: (size ?? 96) * 0.4),
+      ),
+    );
+    final api = app.api;
+    final px = ((size ?? 300) * MediaQuery.devicePixelRatioOf(context)).round();
+    final fetch = px <= 160 ? 160 : (px <= 320 ? 320 : 640);
+    return ClipRRect(
+      borderRadius: BorderRadius.circular(radius),
+      child: SizedBox(
+        width: size,
+        height: size,
+        child: artId == null || api == null
+            ? placeholder
+            : Image(
+                image: app.cover(artId!, fetch),
+                fit: BoxFit.cover,
+                gaplessPlayback: true,
+                errorBuilder: (_, _, _) => placeholder,
+                frameBuilder: (_, child, frame, sync) =>
+                    sync || frame != null ? child : placeholder,
+              ),
+      ),
+    );
+  }
+}
+
+/// Filter chip (`chip()` in the canvas).
+class UtChip extends StatelessWidget {
+  const UtChip(this.label, {super.key, required this.on, required this.onTap});
+  final String label;
+  final bool on;
+  final VoidCallback? onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    final t = UT.of(context);
+    return Tap(
+      onTap: onTap,
+      child: AnimatedContainer(
+        duration: const Duration(milliseconds: 200),
+        height: 36,
+        padding: const EdgeInsets.symmetric(horizontal: 14),
+        alignment: Alignment.center,
+        decoration: BoxDecoration(
+          color: on ? t.ac : Colors.transparent,
+          borderRadius: BorderRadius.circular(18),
+          border: Border.all(color: on ? t.ac : t.line),
+        ),
+        child: Text(label, style: ts(13, 600, color: on ? t.onAc : t.tx)),
+      ),
+    );
+  }
+}
+
+/// Segmented button (`segBtn()` in the canvas); put several in a Row.
+class SegBtn extends StatelessWidget {
+  const SegBtn(this.label, {super.key, required this.on, required this.onTap});
+  final String label;
+  final bool on;
+  final VoidCallback? onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    final t = UT.of(context);
+    return Expanded(
+      child: Tap(
+        onTap: onTap,
+        child: AnimatedContainer(
+          duration: const Duration(milliseconds: 200),
+          height: 40,
+          alignment: Alignment.center,
+          decoration: BoxDecoration(
+            color: on ? t.ac : t.s2,
+            borderRadius: BorderRadius.circular(10),
+          ),
+          child: Text(label, style: ts(13, 600, color: on ? t.onAc : t.tx)),
+        ),
+      ),
+    );
+  }
+}
+
+/// The canvas' Android switch: 52×32 track, thumb growing from 16 to 24.
+class UtSwitch extends StatelessWidget {
+  const UtSwitch(this.on, {super.key});
+  final bool on;
+
+  @override
+  Widget build(BuildContext context) {
+    final t = UT.of(context);
+    const d = Duration(milliseconds: 200);
+    return AnimatedContainer(
+      duration: d,
+      width: 52,
+      height: 32,
+      decoration: BoxDecoration(
+        color: on ? t.ac : t.s2,
+        borderRadius: BorderRadius.circular(16),
+        border: Border.all(color: on ? t.ac : t.tx3, width: 2),
+      ),
+      child: AnimatedAlign(
+        duration: d,
+        alignment: on ? Alignment.centerRight : Alignment.centerLeft,
+        child: AnimatedContainer(
+          duration: d,
+          margin: EdgeInsets.symmetric(horizontal: on ? 2 : 4),
+          width: on ? 24 : 16,
+          height: on ? 24 : 16,
+          decoration: BoxDecoration(
+            color: on ? t.onAc : t.tx3,
+            shape: BoxShape.circle,
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+/// A row with a label, an optional sub-label and a [UtSwitch].
+class SwitchRow extends StatelessWidget {
+  const SwitchRow(
+    this.label, {
+    super.key,
+    this.sub,
+    required this.on,
+    required this.onTap,
+    this.padding = const EdgeInsets.symmetric(horizontal: 20, vertical: 10),
+  });
+  final String label;
+  final String? sub;
+  final bool on;
+  final VoidCallback? onTap;
+  final EdgeInsets padding;
+
+  @override
+  Widget build(BuildContext context) {
+    final t = UT.of(context);
+    return Semantics(
+      toggled: on,
+      child: Tap(
+        onTap: onTap,
+        child: Container(
+          constraints: const BoxConstraints(minHeight: 56),
+          padding: padding,
+          child: Row(
+            children: [
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(label, style: ts(15, 500, color: t.tx)),
+                    if (sub != null) ...[
+                      const SizedBox(height: 2),
+                      Text(sub!, style: ts(12, 400, color: t.tx3)),
+                    ],
+                  ],
+                ),
+              ),
+              const SizedBox(width: 12),
+              UtSwitch(on),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+/// The full-width pill button (56 high on onboarding, 48 elsewhere).
+class PillButton extends StatelessWidget {
+  const PillButton(
+    this.label, {
+    super.key,
+    required this.onTap,
+    this.filled = true,
+    this.height = 48,
+    this.icon,
+  });
+  final String label;
+  final VoidCallback? onTap;
+  final bool filled;
+  final double height;
+  final IconData? icon;
+
+  @override
+  Widget build(BuildContext context) {
+    final t = UT.of(context);
+    final fg = filled ? t.onAc : t.tx;
+    return Tap(
+      onTap: onTap,
+      child: Container(
+        height: height,
+        alignment: Alignment.center,
+        padding: const EdgeInsets.symmetric(horizontal: 20),
+        decoration: BoxDecoration(
+          color: filled ? t.ac : null,
+          borderRadius: BorderRadius.circular(height / 2),
+          border: filled ? null : Border.all(color: t.tx3),
+        ),
+        child: Row(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            if (icon != null) ...[
+              Icon(icon, size: 20, color: fg),
+              const SizedBox(width: 8),
+            ],
+            Flexible(
+              child: Text(
+                label,
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                style: ts(height >= 56 ? 16 : 14, 700, color: fg),
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+/// Text field of the canvas: 52 high, 12 radius, `s2` fill.
+class UtField extends StatelessWidget {
+  const UtField({
+    super.key,
+    this.controller,
+    this.hint,
+    this.obscure = false,
+    this.keyboard,
+    this.onChanged,
+    this.onSubmitted,
+    this.autofocus = false,
+  });
+  final TextEditingController? controller;
+  final String? hint;
+  final bool obscure, autofocus;
+  final TextInputType? keyboard;
+  final ValueChanged<String>? onChanged, onSubmitted;
+
+  @override
+  Widget build(BuildContext context) {
+    final t = UT.of(context);
+    final border = OutlineInputBorder(
+      borderRadius: BorderRadius.circular(12),
+      borderSide: BorderSide(color: t.line),
+    );
+    return TextField(
+      controller: controller,
+      obscureText: obscure,
+      autofocus: autofocus,
+      autocorrect: false,
+      keyboardType: keyboard,
+      onChanged: onChanged,
+      onSubmitted: onSubmitted,
+      style: ts(16, 400, color: t.tx),
+      decoration: InputDecoration(
+        hintText: hint,
+        hintStyle: ts(16, 400, color: t.tx3),
+        filled: true,
+        fillColor: t.s2,
+        constraints: const BoxConstraints(minHeight: 52),
+        contentPadding: const EdgeInsets.symmetric(
+          horizontal: 16,
+          vertical: 14,
+        ),
+        border: border,
+        enabledBorder: border,
+        focusedBorder: border.copyWith(borderSide: BorderSide(color: t.ac)),
+      ),
+    );
+  }
+}
+
+/// Three bars bouncing while music plays (`ut-eq` in the canvas).
+class EqBars extends StatefulWidget {
+  const EqBars({
+    super.key,
+    required this.color,
+    this.running = true,
+    this.size = 16,
+  });
+  final Color color;
+  final bool running;
+  final double size;
+
+  @override
+  State<EqBars> createState() => _EqBarsState();
+}
+
+class _EqBarsState extends State<EqBars> with SingleTickerProviderStateMixin {
+  late final _c = AnimationController(
+    vsync: this,
+    duration: const Duration(milliseconds: 900),
+  );
+
+  @override
+  void initState() {
+    super.initState();
+    if (widget.running) _c.repeat();
+  }
+
+  @override
+  void didUpdateWidget(EqBars old) {
+    super.didUpdateWidget(old);
+    widget.running ? _c.repeat() : _c.stop();
+  }
+
+  @override
+  void dispose() {
+    _c.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) => SizedBox(
+    width: widget.size,
+    height: widget.size,
+    child: AnimatedBuilder(
+      animation: _c,
+      builder: (_, _) => Row(
+        crossAxisAlignment: CrossAxisAlignment.end,
+        mainAxisAlignment: MainAxisAlignment.spaceBetween,
+        children: [
+          for (final phase in const [0.0, 0.35, 0.7])
+            Container(
+              width: widget.size / 5,
+              height:
+                  widget.size *
+                  (0.3 + 0.7 * (1 - (2 * ((_c.value + phase) % 1) - 1).abs())),
+              color: widget.color,
+            ),
+        ],
+      ),
+    ),
+  );
+}
+
+/// Spinner, then [builder]; a plain message when the request fails.
+class Loader<T> extends StatelessWidget {
+  const Loader({super.key, required this.future, required this.builder});
+  final Future<T> future;
+  final Widget Function(BuildContext, T) builder;
+
+  @override
+  Widget build(BuildContext context) {
+    final t = UT.of(context);
+    return FutureBuilder<T>(
+      future: future,
+      builder: (context, snap) {
+        if (snap.hasError) {
+          return Padding(
+            padding: const EdgeInsets.all(24),
+            child: Text('${snap.error}', style: ts(14, 400, color: t.tx2)),
+          );
+        }
+        if (!snap.hasData) {
+          return Padding(
+            padding: const EdgeInsets.all(32),
+            child: Center(
+              child: SizedBox(
+                width: 24,
+                height: 24,
+                child: CircularProgressIndicator(strokeWidth: 2.5, color: t.ac),
+              ),
+            ),
+          );
+        }
+        return builder(context, snap.data as T);
+      },
+    );
+  }
+}
+
+/// Bottom sheet of the canvas: 28 radius, handle, optional display title.
+Future<T?> showUtSheet<T>(
+  BuildContext context, {
+  String? title,
+  required WidgetBuilder builder,
+}) {
+  final t = UT.of(context);
+  return showModalBottomSheet<T>(
+    context: context,
+    useRootNavigator: true,
+    isScrollControlled: true,
+    backgroundColor: Colors.transparent,
+    barrierColor: t.scrim,
+    builder: (context) => ConstrainedBox(
+      constraints: BoxConstraints(
+        maxHeight: MediaQuery.sizeOf(context).height * 0.88,
+      ),
+      child: Container(
+        decoration: BoxDecoration(
+          color: t.s1,
+          borderRadius: const BorderRadius.vertical(top: Radius.circular(28)),
+        ),
+        padding: EdgeInsets.fromLTRB(
+          20,
+          10,
+          20,
+          24 + MediaQuery.viewInsetsOf(context).bottom,
+        ),
+        child: SafeArea(
+          top: false,
+          child: SingleChildScrollView(
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                Center(
+                  child: Container(
+                    width: 32,
+                    height: 4,
+                    margin: const EdgeInsets.symmetric(vertical: 6),
+                    decoration: BoxDecoration(
+                      color: t.tx3,
+                      borderRadius: BorderRadius.circular(2),
+                    ),
+                  ),
+                ),
+                const SizedBox(height: 12),
+                if (title != null) ...[
+                  Text(title, style: ts(22, 800, display: true, color: t.tx)),
+                  const SizedBox(height: 16),
+                ],
+                builder(context),
+              ],
+            ),
+          ),
+        ),
+      ),
+    ),
+  );
+}
+
+const _in = Duration(milliseconds: 320), _out = Duration(milliseconds: 220);
+
+/// Opens [page] inside the current tab; the mini player and nav bar stay.
+Future<T?> push<T>(BuildContext context, Widget page) {
+  var nav = Navigator.of(context);
+  final root = Navigator.of(context, rootNavigator: true);
+  if (nav == root) {
+    // Asked from the player or the queue, which have no tab around them:
+    // they close and the page opens in the tab underneath.
+    root.popUntil((r) => r.isFirst);
+    nav = tabNavs[tab.value].currentState ?? root;
+  }
+  return nav.push<T>(
+    PageRouteBuilder<T>(
+      transitionDuration: _in,
+      reverseTransitionDuration: _out,
+      pageBuilder: (_, _, _) => page,
+      // The two pages never show through each other: entering, the
+      // background covers the old page at once and only the content fades
+      // in; leaving, the content fades out first, then the background.
+      transitionsBuilder: (context, a, _, child) => AnimatedBuilder(
+        animation: a,
+        builder: (context, child) {
+          final back = a.status == AnimationStatus.reverse;
+          final v = a.value;
+          final content = back
+              ? (v * 2 - 1).clamp(0.0, 1.0)
+              : easeOut.transform(v);
+          return Opacity(
+            opacity: back ? (v * 2).clamp(0.0, 1.0) : 1,
+            child: ColoredBox(
+              color: UT.of(context).bg,
+              child: Opacity(
+                opacity: content,
+                child: Transform.translate(
+                  offset: Offset(back ? 0 : 28 * (1 - content), 0),
+                  child: child,
+                ),
+              ),
+            ),
+          );
+        },
+        child: child,
+      ),
+    ),
+  );
+}
+
+/// Opens [page] over everything (Now Playing, Queue): it slides up, and
+/// [SwipeDown] drags it back down. With [pullIn] it follows a finger instead
+/// of animating in.
+Future<T?> pushRoot<T>(BuildContext context, Widget page, {PullIn? pullIn}) =>
+    Navigator.of(context, rootNavigator: true).push<T>(
+      PageRouteBuilder<T>(
+        // Not opaque: the screen underneath shows while this one is dragged.
+        opaque: false,
+        transitionDuration: pullIn == null ? _in : Duration.zero,
+        reverseTransitionDuration: _out,
+        pageBuilder: (_, _, _) => SwipeDown(pullIn: pullIn, child: page),
+        transitionsBuilder: (_, a, _, child) => SlideTransition(
+          position: Tween(begin: const Offset(0, 1), end: Offset.zero).animate(
+            // Linear on the way out: an eased start reads as a pause after
+            // the finger lets go.
+            CurvedAnimation(
+              parent: a,
+              curve: easeOut,
+              reverseCurve: Curves.linear,
+            ),
+          ),
+          child: child,
+        ),
+      ),
+    );
+
+/// Horizontal flick on a cover or the mini player: next or previous track.
+void skipOnSwipe(DragEndDetails d) {
+  final v = d.primaryVelocity ?? 0;
+  if (v < -300) app.next();
+  if (v > 300) app.prev();
+}
+
+/// A drag that started outside the page (on the mini player) and pulls it in.
+class PullIn extends ChangeNotifier {
+  double dy = 0;
+  double? releasedAt;
+
+  void move(double delta) {
+    dy += delta;
+    notifyListeners();
+  }
+
+  void release(double velocity) {
+    releasedAt = velocity;
+    notifyListeners();
+  }
+}
+
+/// Drag down to close the route; the page follows the finger.
+class SwipeDown extends StatefulWidget {
+  const SwipeDown({super.key, required this.child, this.pullIn});
+  final Widget child;
+  final PullIn? pullIn;
+
+  @override
+  State<SwipeDown> createState() => _SwipeDownState();
+}
+
+class _SwipeDownState extends State<SwipeDown> {
+  double _dy = 0;
+  bool _held = false;
+  late bool _opening = widget.pullIn != null;
+  late final double _height = MediaQuery.sizeOf(context).height;
+
+  @override
+  void initState() {
+    super.initState();
+    widget.pullIn?.addListener(_pulled);
+  }
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    if (!_opening || _held) return;
+    // Off screen before the first frame; setState is not allowed this early.
+    final pull = widget.pullIn!;
+    _held = true;
+    _dy = (_height + pull.dy).clamp(0, _height);
+    if (pull.releasedAt != null) {
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (mounted) _pulled();
+      });
+    }
+  }
+
+  @override
+  void dispose() {
+    widget.pullIn?.removeListener(_pulled);
+    super.dispose();
+  }
+
+  void _pulled() {
+    final pull = widget.pullIn!;
+    if (pull.releasedAt case final velocity?) {
+      pull.removeListener(_pulled);
+      _end(velocity);
+    } else {
+      setState(() {
+        _held = true;
+        _dy = (_height + pull.dy).clamp(0, _height);
+      });
+    }
+  }
+
+  void _move(double d) => setState(() {
+    _held = true;
+    _dy = (_dy + d).clamp(0, _height);
+  });
+
+  void _end(double velocity) {
+    // A flick decides; a slow release goes to the nearer side.
+    final close = switch (velocity) {
+      > 700 => _dy > 0,
+      < -700 => false,
+      _ => _dy > (_opening ? _height / 2 : 120),
+    };
+    setState(() {
+      _held = false;
+      _opening = false;
+      if (!close) _dy = 0;
+    });
+    if (close) Navigator.of(context).pop();
+  }
+
+  @override
+  Widget build(BuildContext context) =>
+      NotificationListener<ScrollNotification>(
+        onNotification: (n) {
+          if (n is ScrollEndNotification && _held && !_opening) {
+            _end(n.dragDetails?.primaryVelocity ?? 0);
+          }
+          return false;
+        },
+        child: ScrollConfiguration(
+          behavior: ScrollConfiguration.of(context).copyWith(
+            physics: _PullPhysics(
+              this,
+              parent: ScrollConfiguration.of(context).getScrollPhysics(context),
+            ),
+          ),
+          // Where nothing scrolls, the drag lands here; where a list does, it
+          // wins the gesture and [_PullPhysics] hands over what it would waste.
+          child: GestureDetector(
+            onVerticalDragUpdate: (d) => _move(d.delta.dy),
+            onVerticalDragEnd: (d) => _end(d.primaryVelocity ?? 0),
+            onVerticalDragCancel: () => _end(0),
+            child: AnimatedContainer(
+              duration: _held
+                  ? Duration.zero
+                  : const Duration(milliseconds: 200),
+              curve: easeOut,
+              transform: Matrix4.translationValues(0, _dy, 0),
+              child: widget.child,
+            ),
+          ),
+        ),
+      );
+}
+
+/// Gives the page the part of a list's drag that pulls past its top, and
+/// every bit of the drag while the page is pulled down, so that dragging
+/// back up raises the page before the list scrolls.
+class _PullPhysics extends ScrollPhysics {
+  const _PullPhysics(this.page, {super.parent});
+  final _SwipeDownState page;
+
+  @override
+  _PullPhysics applyTo(ScrollPhysics? ancestor) =>
+      _PullPhysics(page, parent: buildParent(ancestor));
+
+  @override
+  double applyPhysicsToUserOffset(ScrollMetrics position, double offset) {
+    final atTop = position.pixels <= position.minScrollExtent;
+    if (position.axis == Axis.vertical &&
+        page.mounted &&
+        (page._dy > 0 || atTop && offset > 0)) {
+      page._move(offset);
+      return 0;
+    }
+    return super.applyPhysicsToUserOffset(position, offset);
+  }
+
+  @override
+  Simulation? createBallisticSimulation(
+    ScrollMetrics position,
+    double velocity,
+  ) => page.mounted && page._dy > 0
+      ? null
+      : super.createBallisticSimulation(position, velocity);
+}
+
+/// The canvas glyphs that Material Icons has no match for, drawn from the
+/// canvas' own SVG paths (24-unit viewBox, round caps).
+class UtGlyph extends StatelessWidget {
+  const UtGlyph.logo({super.key, required this.size, required this.color})
+    : _paint = _logo,
+      stroke = 2;
+  const UtGlyph.library({
+    super.key,
+    required this.size,
+    required this.color,
+    this.stroke = 1.8,
+  }) : _paint = _library;
+
+  final double size, stroke;
+  final Color color;
+  final void Function(Canvas, Paint) _paint;
+
+  static void _logo(Canvas c, Paint p) {
+    c.drawCircle(const Offset(12, 12), 9, p);
+    c.drawPath(
+      Path()
+        ..moveTo(5, 14)
+        ..cubicTo(7, 11, 9, 17, 12, 14)
+        ..cubicTo(15, 11, 17, 11, 19, 14),
+      p,
+    );
+  }
+
+  static void _library(Canvas c, Paint p) {
+    c.drawLine(const Offset(4, 4), const Offset(4, 20), p);
+    c.drawLine(const Offset(9, 4), const Offset(9, 20), p);
+    c.drawLine(const Offset(14, 4), const Offset(20, 20), p);
+  }
+
+  @override
+  Widget build(BuildContext context) => CustomPaint(
+    size: Size.square(size),
+    painter: _GlyphPainter(_paint, color, stroke),
+  );
+}
+
+class _GlyphPainter extends CustomPainter {
+  const _GlyphPainter(this.draw, this.color, this.stroke);
+  final void Function(Canvas, Paint) draw;
+  final Color color;
+  final double stroke;
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    canvas.scale(size.width / 24);
+    draw(
+      canvas,
+      Paint()
+        ..color = color
+        ..style = PaintingStyle.stroke
+        ..strokeWidth = stroke
+        ..strokeCap = StrokeCap.round,
+    );
+  }
+
+  @override
+  bool shouldRepaint(_GlyphPainter old) =>
+      old.draw != draw || old.color != color || old.stroke != stroke;
+}

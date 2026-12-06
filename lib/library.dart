@@ -1,0 +1,484 @@
+import 'package:material_ui/material_ui.dart';
+
+import 'album.dart';
+import 'app.dart';
+import 'playlist.dart';
+import 'settings.dart';
+import 'sheets.dart';
+import 'subsonic.dart';
+import 'theme.dart';
+import 'widgets.dart';
+
+enum _Kind { playlist, radio, album, artist }
+
+class _Item {
+  const _Item(
+    this.i,
+    this.kind,
+    this.title,
+    this.sub,
+    this.onTap, {
+    this.artId,
+    this.pinned = false,
+    this.liked = false,
+    this.radio = false,
+    this.played,
+    this.created,
+  });
+  final int i;
+  final _Kind kind;
+  final String title, sub;
+  final VoidCallback onTap;
+  final String? artId;
+  final bool pinned, liked, radio;
+  final DateTime? played, created;
+}
+
+const _chips = [
+  'All',
+  'Playlists',
+  'Radios',
+  'Albums',
+  'Artists',
+  'Downloaded',
+];
+const _sortNames = [
+  'Recently played',
+  'Recently added',
+  'Alphabetical',
+  'Creator',
+];
+const _radioBg = Color(0xFF2B5C8A);
+
+class LibraryScreen extends StatefulWidget {
+  const LibraryScreen({super.key});
+
+  @override
+  State<LibraryScreen> createState() => _LibraryScreenState();
+}
+
+class _LibraryScreenState extends State<LibraryScreen> {
+  late Future<List<_Item>> _items = _load();
+  int _chip = 0;
+  int _sort = 0;
+  bool _grid = false;
+  bool _searchOpen = false;
+  String _query = '';
+
+  Future<List<_Item>> _load() async {
+    final api = app.api!;
+    final r = await Future.wait([
+      api.playlists(),
+      api.albums('alphabeticalByName', size: 500),
+      api.artists(),
+      api.stations().catchError((Object _) => <Station>[]),
+    ]);
+    final playlists = r[0] as List<Playlist>;
+    final albums = r[1] as List<Album>;
+    final artists = r[2] as List<Artist>;
+    final stations = r[3] as List<Station>;
+    var i = 0;
+    return [
+      _Item(
+        i++,
+        _Kind.playlist,
+        'Liked songs',
+        'Playlist · Your starred songs',
+        () => push(context, const PlaylistScreen.liked()),
+        pinned: true,
+        liked: true,
+      ),
+      for (final p in playlists)
+        _Item(
+          i++,
+          _Kind.playlist,
+          p.name,
+          'Playlist · ${p.songCount} ${p.songCount == 1 ? 'song' : 'songs'}',
+          () => push(context, PlaylistScreen.server(p.id)),
+          artId: p.coverArt,
+        ),
+      for (final s in stations)
+        _Item(
+          i++,
+          _Kind.radio,
+          s.name,
+          'Live radio',
+          () => app.playStation(s, stations),
+          radio: true,
+        ),
+      for (final a in albums)
+        _Item(
+          i++,
+          _Kind.album,
+          a.name,
+          'Album · ${a.artist}',
+          () => push(context, AlbumScreen(a.id)),
+          artId: a.coverArt,
+          played: a.played,
+          created: a.created,
+        ),
+      for (final a in artists)
+        _Item(
+          i++,
+          _Kind.artist,
+          a.name,
+          'Artist',
+          () => push(context, ArtistScreen(a.id)),
+          artId: a.coverArt,
+        ),
+    ];
+  }
+
+  Future<void> _create() async {
+    if (await showCreateSheet(context) == true && mounted) {
+      setState(() => _items = _load());
+    }
+  }
+
+  List<_Item> _visible(List<_Item> all) {
+    final q = _searchOpen ? _query.trim().toLowerCase() : '';
+    final list = [
+      for (final it in all)
+        if (switch (_chip) {
+              0 => true,
+              1 => it.kind == _Kind.playlist,
+              2 => it.kind == _Kind.radio,
+              3 => it.kind == _Kind.album,
+              4 => it.kind == _Kind.artist,
+              // UNWIRED: Downloaded needs offline storage; nothing is ever
+              // downloaded, so this filter is always empty.
+              _ => false,
+            } &&
+            (q.isEmpty || '${it.title} ${it.sub}'.toLowerCase().contains(q)))
+          it,
+    ];
+    int later(DateTime? a, DateTime? b) => a == null && b == null
+        ? 0
+        : a == null
+        ? 1
+        : b == null
+        ? -1
+        : b.compareTo(a);
+    // UNWIRED: "Recently played" only orders albums (Subsonic keeps no play
+    // history for playlists, artists or stations); everything else keeps the
+    // server order after them.
+    list.sort((a, b) {
+      final c = switch (_sort) {
+        0 => later(a.played, b.played),
+        1 => later(a.created, b.created),
+        2 => a.title.toLowerCase().compareTo(b.title.toLowerCase()),
+        _ => a.sub.toLowerCase().compareTo(b.sub.toLowerCase()),
+      };
+      return c != 0
+          ? c
+          : _sort == 3
+          ? a.title.toLowerCase().compareTo(b.title.toLowerCase())
+          : a.i.compareTo(b.i);
+    });
+    return [...list.where((e) => e.pinned), ...list.where((e) => !e.pinned)];
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final t = UT.of(context);
+    return CustomScrollView(
+      slivers: [
+        SliverToBoxAdapter(child: _header(t)),
+        FutureBuilder<List<_Item>>(
+          future: _items,
+          builder: (context, snap) {
+            if (snap.hasError) {
+              return _message(t, '${snap.error}');
+            }
+            if (!snap.hasData) {
+              return SliverToBoxAdapter(
+                child: Padding(
+                  padding: const EdgeInsets.all(32),
+                  child: Center(
+                    child: SizedBox(
+                      width: 24,
+                      height: 24,
+                      child: CircularProgressIndicator(
+                        strokeWidth: 2.5,
+                        color: t.ac,
+                      ),
+                    ),
+                  ),
+                ),
+              );
+            }
+            final items = _visible(snap.data!);
+            if (items.isEmpty) {
+              return _message(
+                t,
+                _chip == 5
+                    ? 'Nothing downloaded yet.'
+                    : _query.trim().isNotEmpty && _searchOpen
+                    ? 'Nothing in your library matches “${_query.trim()}”. Try Search to look outside it.'
+                    : 'Nothing here yet.',
+              );
+            }
+            return SliverPadding(
+              padding: const EdgeInsets.fromLTRB(16, 0, 16, 24),
+              sliver: _grid ? _gridOf(items) : _listOf(items),
+            );
+          },
+        ),
+      ],
+    );
+  }
+
+  Widget _message(UT t, String text) => SliverToBoxAdapter(
+    child: Container(
+      margin: const EdgeInsets.all(16),
+      padding: const EdgeInsets.all(20),
+      decoration: BoxDecoration(
+        color: t.s1,
+        borderRadius: BorderRadius.circular(12),
+      ),
+      child: Text(
+        text,
+        textAlign: TextAlign.center,
+        style: ts(14, 400, color: t.tx2, height: 1.45),
+      ),
+    ),
+  );
+
+  Widget _header(UT t) {
+    final user = app.api!.user.trim();
+    return Padding(
+      padding: const EdgeInsets.only(top: 8, bottom: 16),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 8),
+            child: Row(
+              children: [
+                Tap(
+                  label: 'Switch profile',
+                  onTap: () => showProfilesSheet(context),
+                  child: SizedBox(
+                    width: 44,
+                    height: 44,
+                    child: Center(
+                      child: Container(
+                        width: 34,
+                        height: 34,
+                        alignment: Alignment.center,
+                        decoration: BoxDecoration(
+                          color: t.ac,
+                          shape: BoxShape.circle,
+                        ),
+                        child: Text(
+                          user.isEmpty ? '?' : user[0].toUpperCase(),
+                          style: ts(15, 700, color: t.onAc),
+                        ),
+                      ),
+                    ),
+                  ),
+                ),
+                const SizedBox(width: 8),
+                Expanded(child: Text('Library', style: hTitle(t))),
+                const SizedBox(width: 8),
+                IconTap(
+                  Icons.search_rounded,
+                  label: 'Search library',
+                  size: 22,
+                  color: _searchOpen ? t.acTx : t.tx,
+                  onTap: () => setState(() {
+                    _searchOpen = !_searchOpen;
+                    if (!_searchOpen) _query = '';
+                  }),
+                ),
+                IconTap(
+                  Icons.add_rounded,
+                  label: 'Create playlist',
+                  size: 22,
+                  onTap: _create,
+                ),
+                IconTap(
+                  Icons.settings_outlined,
+                  label: 'Settings',
+                  size: 22,
+                  onTap: () => push(context, const SettingsScreen()),
+                ),
+              ],
+            ),
+          ),
+          if (_searchOpen) ...[
+            const SizedBox(height: 16),
+            Container(
+              height: 44,
+              margin: const EdgeInsets.symmetric(horizontal: 16),
+              padding: const EdgeInsets.symmetric(horizontal: 14),
+              decoration: BoxDecoration(
+                color: t.s2,
+                borderRadius: BorderRadius.circular(24),
+              ),
+              child: Row(
+                children: [
+                  Icon(Icons.search_rounded, size: 18, color: t.tx2),
+                  const SizedBox(width: 10),
+                  Expanded(
+                    child: TextField(
+                      autofocus: true,
+                      autocorrect: false,
+                      style: ts(16, 400, color: t.tx),
+                      cursorColor: t.ac,
+                      decoration: InputDecoration.collapsed(
+                        hintText: 'Search your library',
+                        hintStyle: ts(16, 400, color: t.tx2),
+                      ),
+                      onChanged: (q) => setState(() => _query = q),
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          ],
+          const SizedBox(height: 16),
+          SingleChildScrollView(
+            scrollDirection: Axis.horizontal,
+            padding: const EdgeInsets.symmetric(horizontal: 16),
+            child: Row(
+              children: [
+                for (var i = 0; i < _chips.length; i++) ...[
+                  if (i > 0) const SizedBox(width: 8),
+                  UtChip(
+                    _chips[i],
+                    on: _chip == i,
+                    onTap: () => setState(() => _chip = i),
+                  ),
+                ],
+              ],
+            ),
+          ),
+          const SizedBox(height: 16),
+          Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 16),
+            child: Row(
+              mainAxisAlignment: MainAxisAlignment.spaceBetween,
+              children: [
+                Tap(
+                  label: 'Sort by ${_sortNames[_sort]}, tap to change',
+                  onTap: () =>
+                      setState(() => _sort = (_sort + 1) % _sortNames.length),
+                  child: SizedBox(
+                    height: 44,
+                    child: Row(
+                      children: [
+                        Icon(Icons.sort_rounded, size: 16, color: t.tx2),
+                        const SizedBox(width: 6),
+                        Text(
+                          _sortNames[_sort],
+                          style: ts(13, 600, color: t.tx2),
+                        ),
+                      ],
+                    ),
+                  ),
+                ),
+                IconTap(
+                  _grid ? Icons.view_list_rounded : Icons.grid_view_rounded,
+                  label: _grid ? 'Show as list' : 'Show as grid',
+                  size: 18,
+                  color: t.tx2,
+                  onTap: () => setState(() => _grid = !_grid),
+                ),
+              ],
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+
+  Widget _listOf(List<_Item> items) => SliverList.builder(
+    itemCount: items.length,
+    itemBuilder: (context, i) => _Tile(items[i], grid: false),
+  );
+
+  Widget _gridOf(List<_Item> items) => SliverLayoutBuilder(
+    builder: (context, c) => SliverGrid.builder(
+      gridDelegate: SliverGridDelegateWithFixedCrossAxisCount(
+        crossAxisCount: 2,
+        crossAxisSpacing: 12,
+        mainAxisSpacing: 16,
+        mainAxisExtent: (c.crossAxisExtent - 12) / 2 + 50,
+      ),
+      itemCount: items.length,
+      itemBuilder: (context, i) => _Tile(items[i], grid: true),
+    ),
+  );
+}
+
+class _Tile extends StatelessWidget {
+  const _Tile(this.it, {required this.grid});
+  final _Item it;
+  final bool grid;
+
+  @override
+  Widget build(BuildContext context) {
+    final t = UT.of(context);
+    final round = it.kind == _Kind.artist;
+    final radius = grid ? (round ? 100.0 : 8.0) : (round ? 30.0 : 6.0);
+    final iconSize = grid ? 48.0 : 24.0;
+    final Widget art;
+    if (it.liked) {
+      art = ColoredBox(
+        color: t.ac,
+        child: Center(
+          child: Icon(Icons.favorite_rounded, size: iconSize, color: t.onAc),
+        ),
+      );
+    } else if (it.radio) {
+      art = ColoredBox(
+        color: _radioBg,
+        child: Center(
+          child: Icon(
+            Icons.graphic_eq_rounded,
+            size: iconSize + 2,
+            color: Colors.white,
+          ),
+        ),
+      );
+    } else {
+      art = Cover(
+        it.artId,
+        radius: 0,
+        icon: it.kind == _Kind.playlist
+            ? Icons.queue_music_rounded
+            : round
+            ? Icons.person_rounded
+            : Icons.music_note_rounded,
+      );
+    }
+    final cover = ClipRRect(
+      borderRadius: BorderRadius.circular(radius),
+      child: art,
+    );
+    // UNWIRED: the canvas marks downloaded items with a badge; there is no
+    // offline storage, so none is shown.
+    if (grid) {
+      return Tap(
+        onTap: it.onTap,
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            AspectRatio(aspectRatio: 1, child: cover),
+            const SizedBox(height: 6),
+            TwoLine(it.title, it.sub, size: 14, gap: 6),
+          ],
+        ),
+      );
+    }
+    return MediaRow(
+      onTap: it.onTap,
+      minHeight: 72,
+      leading: SizedBox(width: 60, height: 60, child: cover),
+      title: it.title,
+      sub: it.sub,
+      labelGap: 4,
+    );
+  }
+}
