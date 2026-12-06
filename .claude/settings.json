@@ -1,0 +1,25 @@
+{
+  "enabledPlugins": {
+    "superpowers@superpowers-marketplace": true,
+    "dart-and-flutter@anthropic-plugin-directory": true
+  },
+  "permissions": {
+    "allow": [
+      "Bash(flutter analyze:*)",
+      "Bash(flutter test:*)",
+      "Bash(flutter pub get:*)",
+      "Bash(flutter pub deps:*)",
+      "Bash(flutter pub outdated:*)",
+      "Bash(flutter doctor:*)",
+      "Bash(flutter devices:*)",
+      "Bash(flutter build:*)",
+      "Bash(dart analyze:*)",
+      "Bash(dart format:*)",
+      "Bash(dart test:*)",
+      "Bash(dart fix:*)",
+      "Bash(task check:*)",
+      "Bash(task format:*)",
+      "Bash(task build:*)"
+    ]
+  }
+}
