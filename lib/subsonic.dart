@@ -14,6 +14,12 @@ class SubsonicError implements Exception {
   String toString() => message;
 }
 
+/// The server could not be reached: it said nothing, which is not the same as
+/// answering that something is missing.
+class Unreachable extends SubsonicError {
+  Unreachable(Object cause) : super('Can’t reach the server ($cause)');
+}
+
 typedef Json = Map<String, dynamic>;
 
 List<T> _list<T>(Object? v, T Function(Json) f) => [
@@ -401,7 +407,7 @@ class Subsonic {
           .get(uri(method, params))
           .timeout(const Duration(seconds: 20));
     } on Exception catch (e) {
-      throw SubsonicError('Can’t reach the server ($e)');
+      throw Unreachable(e);
     }
     final Object? body;
     try {
@@ -632,10 +638,13 @@ class Subsonic {
   }
 
   /// The Undertone engine fronting this server, or null when there is none.
+  /// Throws [Unreachable] when the server cannot be asked and nothing was kept.
   Future<Engine?> engine() async {
     final Json extensions;
     try {
       extensions = await call('getOpenSubsonicExtensions', const {}, true);
+    } on Unreachable {
+      rethrow;
     } on SubsonicError {
       return null;
     }

@@ -98,11 +98,15 @@ class AppState extends ChangeNotifier with Offline {
     return e != null && e.prefs.enabled && e.features.contains(feature);
   }
 
+  /// Asks [api] for its engine. A server that cannot be reached keeps the
+  /// engine shown, so the app opens offline as it was left.
   Future<void> loadEngine() async {
     final server = api;
     Engine? found;
     try {
       found = await server?.engine();
+    } on Unreachable {
+      return;
     } on SubsonicError {
       found = null;
     }

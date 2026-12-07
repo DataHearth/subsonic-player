@@ -138,6 +138,16 @@ void main() {
     expect(await api.engine(), isNull);
   });
 
+  test('an unreachable server is not a server without an engine', () async {
+    final api = Subsonic(
+      base: 'https://music.example.org',
+      user: 'ann',
+      password: 'sesame',
+      client: MockClient((_) async => throw http.ClientException('offline')),
+    );
+    await expectLater(api.engine(), throwsA(isA<Unreachable>()));
+  });
+
   test('no engine when undertone is absent', () async {
     final (api, asked) = _server({
       'getOpenSubsonicExtensions': _extensions(['formPost']),

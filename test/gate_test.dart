@@ -219,17 +219,19 @@ void main() {
   });
 
   test(
-    'an engine gone since the last run shows from the kept answer, then goes',
+    'a kept engine stays while offline, and goes once the server has none',
     () async {
       final dir = Directory.systemTemp.createTempSync();
       addTearDown(() => dir.deleteSync(recursive: true));
       var extensions = ['formPost', 'undertone'];
+      var online = true;
       Subsonic open() =>
           Subsonic(
               base: 'https://music.example.org',
               user: 'ann',
               password: 'sesame',
               client: MockClient((req) async {
+                if (!online) throw http.ClientException('offline');
                 final method = req.url.path
                     .replaceFirst('/rest/', '')
                     .replaceFirst(RegExp(r'\.view$'), '');
@@ -262,6 +264,16 @@ void main() {
       await app.loadEngine();
       expect(app.has('mixes'), isTrue);
 
+      online = false;
+      app
+        ..api = open()
+        ..engine = null;
+      await app.loadEngine();
+      expect(app.has('mixes'), isTrue, reason: 'offline, the kept answer');
+      await pumpEventQueue();
+      expect(app.has('mixes'), isTrue, reason: 'unreachable is not gone');
+
+      online = true;
       extensions = ['formPost'];
       app
         ..api = open()
