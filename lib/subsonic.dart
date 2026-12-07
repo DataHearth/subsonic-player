@@ -61,6 +61,12 @@ class Song {
   final double? gain;
   bool starred;
 
+  /// Why the engine recommended this song ("Similar to Helloween").
+  String? get reason => (json['undertone'] as Json?)?['reason'] as String?;
+
+  /// The engine says the user has never played this song.
+  bool get isNew => (json['undertone'] as Json?)?['new'] == true;
+
   /// "FLAC 16/44.1", "MP3 320", as shown in the canvas' format chips.
   String get format {
     final s = (suffix ?? '').toUpperCase();
@@ -162,6 +168,45 @@ class LyricLine {
   /// Null when the lyrics are not time-synced.
   final Duration? start;
   final String text;
+}
+
+/// A user's recommendation preferences, kept by the Undertone engine.
+class EnginePrefs {
+  EnginePrefs.fromJson(Json j)
+    : enabled = j['enabled'] as bool? ?? true,
+      learnPlays = j['learnPlays'] as bool? ?? true,
+      learnSkips = j['learnSkips'] as bool? ?? true,
+      learnFavourites = j['learnFavourites'] as bool? ?? true,
+      discovery = (j['discovery'] as num?)?.toInt() ?? 2;
+
+  final bool enabled, learnPlays, learnSkips, learnFavourites;
+
+  /// 0 to 4: the share of songs never played, from about 5 % to 75 %.
+  final int discovery;
+}
+
+/// An Undertone engine in front of the Subsonic server.
+class Engine {
+  Engine(this.features, this.prefs);
+  final Set<String> features;
+  final EnginePrefs prefs;
+}
+
+/// One of the engine's daily mixes.
+class ServerMix {
+  ServerMix.fromJson(Json j)
+    : id = '${j['id']}',
+      name = j['name'] as String? ?? '',
+      subtitle = j['subtitle'] as String? ?? '',
+      coverArt = j['coverArt']?.toString(),
+      songCount =
+          (j['songCount'] as num?)?.toInt() ??
+          (j['song'] as List?)?.length ??
+          0;
+
+  final String id, name, subtitle;
+  final String? coverArt;
+  final int songCount;
 }
 
 class SearchResult {
@@ -564,4 +609,99 @@ class Subsonic {
       return const [];
     }
   }
+
+  /// The Undertone engine fronting this server, or null when there is none.
+  Future<Engine?> engine() async {
+    final Json extensions;
+    try {
+      extensions = await call('getOpenSubsonicExtensions', const {}, true);
+    } on SubsonicError {
+      return null;
+    }
+    final names = [
+      for (final e in extensions['openSubsonicExtensions'] as List? ?? const [])
+        (e as Json)['name'],
+    ];
+    if (!names.contains('undertone')) return null;
+    final features = await call('undertone/getFeatures', const {}, true);
+    return Engine(
+      {for (final f in features['features'] as List? ?? const []) '$f'},
+      EnginePrefs.fromJson(
+        (await call('undertone/getPreferences', const {}, true))['preferences']
+                as Json? ??
+            const {},
+      ),
+    );
+  }
+
+  Future<List<ServerMix>> mixes() async => _list(
+    ((await call('undertone/getMixes', const {}, true))['mixes']
+        as Json?)?['mix'],
+    ServerMix.fromJson,
+  );
+
+  Future<(ServerMix, List<Song>)> mix(String id) async {
+    final m = (await call('undertone/getMix', {'id': id}, true))['mix'] as Json;
+    return (ServerMix.fromJson(m), _list(m['song'], Song.fromJson));
+  }
+
+  Future<List<Album>> rediscover({int count = 10}) async => _list(
+    ((await call('undertone/getRediscover', {
+          'count': count,
+        }, true))['albumList2']
+        as Json?)?['album'],
+    Album.fromJson,
+  );
+
+  Future<List<Album>> similarAlbums(String albumId, {int count = 10}) async =>
+      _list(
+        ((await call('undertone/getSimilarAlbums', {
+              'id': albumId,
+              'count': count,
+            }, true))['albumList2']
+            as Json?)?['album'],
+        Album.fromJson,
+      );
+
+  /// [queueIds] oldest first; the engine continues from the last ones.
+  Future<List<Song>> continuation(
+    List<String> queueIds, {
+    int count = 20,
+  }) async => _list(
+    ((await call('undertone/getContinuation', {
+          'id': queueIds,
+          'count': count,
+        }))['songs']
+        as Json?)?['song'],
+    Song.fromJson,
+  );
+
+  Future<void> reportPlay(
+    String id, {
+    required DateTime started,
+    required int playedSeconds,
+  }) => call('undertone/reportPlay', {
+    'id': id,
+    'time': started.millisecondsSinceEpoch,
+    'played': playedSeconds,
+  });
+
+  /// Changes only what is given; answers every preference after the change.
+  Future<EnginePrefs> setPreferences({
+    bool? enabled,
+    bool? learnPlays,
+    bool? learnSkips,
+    bool? learnFavourites,
+    int? discovery,
+  }) async => EnginePrefs.fromJson(
+    (await call('undertone/setPreferences', {
+              'enabled': enabled,
+              'learnPlays': learnPlays,
+              'learnSkips': learnSkips,
+              'learnFavourites': learnFavourites,
+              'discovery': discovery,
+            }))['preferences']
+            as Json? ??
+        const {},
+  );
 }
