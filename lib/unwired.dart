@@ -7,26 +7,14 @@ library;
 
 import 'package:material_ui/material_ui.dart';
 
+import 'widgets.dart';
+
 /// Tuned radios of "Made for you", shown only behind `app.has('radios')`;
 /// opening one plays nothing yet.
 class Mix {
-  const Mix(
-    this.id,
-    this.name,
-    this.who,
-    this.bg,
-    this.ink, {
-    this.n,
-    this.icon,
-  });
+  const Mix(this.id, this.name, this.who, this.look);
   final String id, name, who;
-  final Color bg, ink;
-
-  /// Daily mixes carry a number, radios an icon.
-  final String? n;
-  final IconData? icon;
-  bool get radio => n == null;
-  String get eyebrow => radio ? 'Radio' : 'Daily mix';
+  final MixLook look;
 }
 
 const mixes = [
@@ -34,45 +22,35 @@ const mixes = [
     'r-focus',
     'Focus',
     'Jazzhop, low energy',
-    Color(0xFF2F5D50),
-    Color(0xFFFFFFFF),
-    icon: Icons.center_focus_strong_rounded,
+    MixLook.radio(
+      Color(0xFF2F5D50),
+      Color(0xFFFFFFFF),
+      Icons.center_focus_strong_rounded,
+    ),
   ),
   Mix(
     'r-ride',
     'Ride',
     'Fast, loud, no ballads',
-    Color(0xFF7A3B2E),
-    Color(0xFFFFFFFF),
-    icon: Icons.two_wheeler_rounded,
+    MixLook.radio(
+      Color(0xFF7A3B2E),
+      Color(0xFFFFFFFF),
+      Icons.two_wheeler_rounded,
+    ),
   ),
   Mix(
     'r-workout',
     'Workout',
     '170+ BPM, high energy',
-    Color(0xFF8A5A12),
-    Color(0xFFFFFFFF),
-    icon: Icons.bolt_rounded,
+    MixLook.radio(Color(0xFF8A5A12), Color(0xFFFFFFFF), Icons.bolt_rounded),
   ),
   Mix(
     'r-wind',
     'Wind down',
     'Calm, warm, slow',
-    Color(0xFF4B3A78),
-    Color(0xFFFFFFFF),
-    icon: Icons.nightlight_round,
+    MixLook.radio(Color(0xFF4B3A78), Color(0xFFFFFFFF), Icons.nightlight_round),
   ),
 ];
-
-/// Discovery level (0–4): stored in settings as `discovery`, read by nothing.
-const discoveryLabels = [
-  'Mostly favourites',
-  'Comfort zone',
-  'Balanced',
-  'Adventurous',
-  'Uncharted',
-];
-const discoveryPcts = ['5 %', '15 %', '30 %', '50 %', '75 %'];
 
 /// Albums outside the library ("New to you"): needs an external catalogue.
 class FreshAlbum {

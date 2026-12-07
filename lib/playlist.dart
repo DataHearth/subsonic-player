@@ -23,29 +23,63 @@ class PlaylistScreen extends StatefulWidget {
   /// A playlist stored on the server.
   const PlaylistScreen.server(String this.id, {super.key})
     : liked = false,
-      mix = null;
+      mix = null,
+      serverMix = null;
 
   /// The starred songs ("Liked songs").
-  const PlaylistScreen.liked({super.key}) : id = null, liked = true, mix = null;
+  const PlaylistScreen.liked({super.key})
+    : id = null,
+      liked = true,
+      mix = null,
+      serverMix = null;
 
   /// A tuned radio from `unwired.dart`.
   const PlaylistScreen.mix(Mix this.mix, {super.key})
     : id = null,
-      liked = false;
+      liked = false,
+      serverMix = null;
+
+  /// One of the engine's daily mixes.
+  const PlaylistScreen.serverMix(ServerMix this.serverMix, {super.key})
+    : id = null,
+      liked = false,
+      mix = null;
 
   final String? id;
   final bool liked;
   final Mix? mix;
+  final ServerMix? serverMix;
+
+  MixLook? get _look => switch (serverMix) {
+    final m? => MixLook.daily(m),
+    _ => mix?.look,
+  };
 
   @override
   State<PlaylistScreen> createState() => _PlaylistScreenState();
 }
 
-class _PlaylistScreenState extends State<PlaylistScreen> {
-  late final Future<_Data> _data = _load();
+class _PlaylistScreenState extends State<PlaylistScreen> with Refresh {
+  late Future<_Data> _data = _load();
+
+  /// A daily mix opens on its kept songs, which can be yesterday's.
+  @override
+  void reload() {
+    if (widget.serverMix != null) _data = _load();
+  }
 
   Future<_Data> _load() async {
     final api = app.api!;
+    final daily = widget.serverMix;
+    if (daily != null) {
+      final (m, songs) = await api.mix(daily.id);
+      final seconds = songs.fold(0, (sum, s) => sum + s.duration);
+      return _Data(
+        m.subtitle,
+        'Made for you · ${tracksMeta(songs.length, seconds, noun: 'song')}',
+        Pack.list('mix:${m.id}', m.name, songs),
+      );
+    }
     final mix = widget.mix;
     if (mix != null) {
       // UNWIRED: a tuned radio has no songs until the engine provides them;
@@ -91,15 +125,25 @@ class _PlaylistScreenState extends State<PlaylistScreen> {
   @override
   Widget build(BuildContext context) => Loader<_Data>(
     future: _data,
-    builder: (_, data) => _Body(data, mix: widget.mix, liked: widget.liked),
+    builder: (_, data) => _Body(
+      data,
+      look: widget._look,
+      radio: widget.mix != null,
+      liked: widget.liked,
+    ),
   );
 }
 
 class _Body extends StatelessWidget {
-  const _Body(this.data, {required this.mix, required this.liked});
+  const _Body(
+    this.data, {
+    required this.look,
+    required this.radio,
+    required this.liked,
+  });
   final _Data data;
-  final Mix? mix;
-  final bool liked;
+  final MixLook? look;
+  final bool radio, liked;
 
   bool get _active => app.live == null && app.from == data.title;
 
@@ -111,7 +155,7 @@ class _Body extends StatelessWidget {
   );
 
   Widget _tile(UT t) {
-    final m = mix;
+    final m = look;
     if (m != null) {
       return Container(
         color: m.bg,
@@ -149,10 +193,7 @@ class _Body extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final t = UT.of(context);
-    final tint = mix != null && app.dynamicColor
-        ? Tint.of(t, mix!.bg)
-        : Tint.of(t, null);
-    final radio = mix?.radio ?? false;
+    final tint = Tint.of(t, app.dynamicColor ? look?.bg : null);
     return ListenableBuilder(
       listenable: app,
       builder: (context, _) => ListView(

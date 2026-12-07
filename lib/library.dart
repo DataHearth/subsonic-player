@@ -24,7 +24,7 @@ class _Item {
     this.pinned = false,
     this.liked = false,
     this.radio = false,
-    this.mix,
+    this.look,
     this.played,
     this.created,
     this.dlKey,
@@ -37,7 +37,7 @@ class _Item {
   final bool pinned, liked, radio;
 
   /// A daily mix or tuned radio, drawn as its coloured tile.
-  final Mix? mix;
+  final MixLook? look;
   final DateTime? played, created;
 
   /// Key of the [Pack] this item is downloaded as, for those that can be.
@@ -76,6 +76,14 @@ class _LibraryScreenState extends State<LibraryScreen> with Refresh {
 
   @override
   void reload() => _items = _load();
+
+  /// What of the engine the list was loaded with: the engine is known only
+  /// after the screen opens, can come or go while it is open, and makes new
+  /// mixes for a new discovery level.
+  (bool, bool, int?)? _gates;
+  (bool, bool, int?) get _gatesNow =>
+      (app.has('mixes'), app.has('radios'), app.engine?.prefs.discovery);
+
   int _chip = 0;
   int _sort = 0;
   bool _grid = false;
@@ -112,6 +120,7 @@ class _LibraryScreenState extends State<LibraryScreen> with Refresh {
 
   Future<List<_Item>> _load() async {
     final api = app.api!;
+    _gates = _gatesNow;
     final List<List<Object>> r;
     try {
       r = await Future.wait<List<Object>>([
@@ -119,6 +128,10 @@ class _LibraryScreenState extends State<LibraryScreen> with Refresh {
         api.albums('alphabeticalByName', size: 500, kept: true),
         api.artists(kept: true),
         api.stations(kept: true).catchError((Object _) => <Station>[]),
+        if (app.has('mixes'))
+          api.mixes().catchError((Object _) => <ServerMix>[])
+        else
+          Future.value(<ServerMix>[]),
       ]);
     } on SubsonicError {
       if (app.packs.isEmpty) rethrow;
@@ -128,6 +141,7 @@ class _LibraryScreenState extends State<LibraryScreen> with Refresh {
     final albums = r[1] as List<Album>;
     final artists = r[2] as List<Artist>;
     final stations = r[3] as List<Station>;
+    final daily = r[4] as List<ServerMix>;
     var i = 0;
     return [
       _Item(
@@ -162,16 +176,26 @@ class _LibraryScreenState extends State<LibraryScreen> with Refresh {
           played: app.playedAt('station:${s.id}'),
           radio: true,
         ),
+      for (final m in daily)
+        _Item(
+          i++,
+          _Kind.playlist,
+          m.name,
+          'Daily mix · ${m.subtitle}',
+          () => push(context, PlaylistScreen.serverMix(m)),
+          look: MixLook.daily(m),
+          played: app.playedAt('mix:${m.id}'),
+        ),
       // UNWIRED: the tuned radios are the sample ones of the home.
       if (app.has('radios'))
         for (final m in mixes)
           _Item(
             i++,
-            m.radio ? _Kind.radio : _Kind.playlist,
+            _Kind.radio,
             m.name,
-            '${m.eyebrow} · ${m.who}',
+            'Radio · ${m.who}',
             () => push(context, PlaylistScreen.mix(m)),
-            mix: m,
+            look: m.look,
             played: app.playedAt('mix:${m.id}'),
           ),
       for (final a in albums)
@@ -251,7 +275,10 @@ class _LibraryScreenState extends State<LibraryScreen> with Refresh {
     // Listens to the app: the downloads change under the list.
     return ListenableBuilder(
       listenable: app,
-      builder: (context, _) => _scroll(t),
+      builder: (context, _) {
+        if (_gates != _gatesNow) _items = _load();
+        return _scroll(t);
+      },
     );
   }
 
@@ -476,7 +503,7 @@ class _Tile extends StatelessWidget {
     final radius = grid ? (round ? 100.0 : 8.0) : (round ? 30.0 : 6.0);
     final iconSize = grid ? 48.0 : 24.0;
     final Widget art;
-    final mix = it.mix;
+    final mix = it.look;
     if (mix != null) {
       art = ColoredBox(
         color: mix.bg,

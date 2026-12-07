@@ -19,7 +19,11 @@ class HomeScreen extends StatefulWidget {
 
 class _HomeScreenState extends State<HomeScreen> with Refresh {
   late Future<List<Album>> _recent = _recentAlbums();
-  late final Future<List<Album>> _rediscovered = app.api!.rediscover();
+
+  /// Asked when their section is first built, as the engine is known only
+  /// after the screen opens.
+  Future<List<ServerMix>>? _mixes;
+  Future<List<Album>>? _rediscovered;
 
   Future<List<Album>> _recentAlbums() async {
     final recent = await app.api!.albums('recent', size: 5, kept: true);
@@ -29,7 +33,19 @@ class _HomeScreenState extends State<HomeScreen> with Refresh {
   }
 
   @override
-  void reload() => _recent = _recentAlbums();
+  void reload() {
+    _recent = _recentAlbums();
+    _mixes = null;
+    _rediscovered = null;
+  }
+
+  /// Mixes are made for a discovery level: a new level makes new ones.
+  Future<void> _setDiscovery(int level) async {
+    await app.setDiscovery(level);
+    if (mounted && app.engine?.prefs.discovery == level) {
+      setState(() => _mixes = null);
+    }
+  }
 
   String get _greeting {
     final h = DateTime.now().hour;
@@ -71,12 +87,15 @@ class _HomeScreenState extends State<HomeScreen> with Refresh {
             ),
             const SizedBox(height: 28),
             _quick(t),
-            for (final (feature, section) in [
-              ('preferences', _discovery),
-              ('radios', _madeForYou),
-              ('outside', _newToYou),
-            ])
-              if (app.has(feature)) ...[const SizedBox(height: 28), section(t)],
+            if (app.has('preferences')) ...[
+              const SizedBox(height: 28),
+              _discovery(t),
+            ],
+            if (app.has('mixes') || app.has('radios')) _madeForYou(t),
+            if (app.has('outside')) ...[
+              const SizedBox(height: 28),
+              _newToYou(t),
+            ],
             if (app.has('rediscover')) _rediscover(t),
           ],
         ),
@@ -120,7 +139,7 @@ class _HomeScreenState extends State<HomeScreen> with Refresh {
   );
 
   Widget _discovery(UT t) {
-    final level = (int.tryParse(app.str('discovery', '2')) ?? 2).clamp(0, 4);
+    final level = app.engine!.prefs.discovery.clamp(0, 4);
     return Container(
       margin: const EdgeInsets.symmetric(horizontal: 16),
       padding: const EdgeInsets.all(16),
@@ -137,19 +156,18 @@ class _HomeScreenState extends State<HomeScreen> with Refresh {
             mainAxisAlignment: MainAxisAlignment.spaceBetween,
             children: [
               Text('Discovery', style: ts(15, 700, color: t.tx)),
-              Text(discoveryLabels[level], style: ts(13, 600, color: t.acTx)),
+              Text(_discoveryLabels[level], style: ts(13, 600, color: t.acTx)),
             ],
           ),
           const SizedBox(height: 8),
-          // UNWIRED: the level is persisted but nothing reads it.
           Row(
             children: [
               for (var i = 0; i < 5; i++) ...[
                 if (i > 0) const SizedBox(width: 6),
                 Expanded(
                   child: Tap(
-                    label: discoveryLabels[i],
-                    onTap: () => app.setStr('discovery', '$i'),
+                    label: _discoveryLabels[i],
+                    onTap: () => _setDiscovery(i),
                     child: SizedBox(
                       height: 36,
                       child: Center(
@@ -175,7 +193,7 @@ class _HomeScreenState extends State<HomeScreen> with Refresh {
               mainAxisAlignment: MainAxisAlignment.spaceBetween,
               children: [
                 const Text('Familiar'),
-                Text('${discoveryPcts[level]} new to you'),
+                Text('${_discoveryPcts[level]} new to you'),
                 const Text('New'),
               ],
             ),
@@ -213,63 +231,86 @@ class _HomeScreenState extends State<HomeScreen> with Refresh {
   );
 
   // UNWIRED: tuned radios are fake; see `mixes` in unwired.dart.
-  Widget _madeForYou(UT t) => Column(
-    crossAxisAlignment: CrossAxisAlignment.stretch,
-    children: [
-      _header(t, 'Made for you', 'Mixes and radios'),
-      const SizedBox(height: 12),
-      _hList([
-        for (final m in mixes)
-          Tap(
-            onTap: () => push(context, PlaylistScreen.mix(m)),
-            child: SizedBox(
-              width: 148,
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Container(
-                    width: 148,
-                    height: 148,
-                    padding: const EdgeInsets.all(12),
-                    decoration: BoxDecoration(
-                      color: m.bg,
-                      borderRadius: BorderRadius.circular(10),
-                    ),
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                      children: [
-                        Text(
-                          m.eyebrow.toUpperCase(),
-                          style: ts(11, 700, color: m.ink, spacing: 1.2),
-                        ),
-                        if (m.n != null)
-                          Text(
-                            m.n!,
-                            style: ts(
-                              56,
-                              800,
-                              color: m.ink,
-                              display: true,
-                              height: 0.9,
-                            ),
-                          )
-                        else
-                          Icon(m.icon, size: 44, color: m.ink),
-                      ],
-                    ),
-                  ),
-                  const SizedBox(height: 6),
-                  Text(m.name, style: ts(14, 700, color: t.tx)),
-                  const SizedBox(height: 6),
-                  Text(m.who, style: ts(12, 400, color: t.tx2, height: 1.35)),
-                ],
-              ),
+  Widget _madeForYou(UT t) => FutureBuilder<List<ServerMix>>(
+    future: app.has('mixes') ? (_mixes ??= app.api!.mixes()) : null,
+    builder: (context, snap) {
+      final tiles = [
+        if (app.has('mixes') && !snap.hasError)
+          for (final m in snap.data ?? const <ServerMix>[])
+            _mixTile(
+              t,
+              MixLook.daily(m),
+              m.name,
+              m.subtitle,
+              PlaylistScreen.serverMix(m),
             ),
-          ),
-      ]),
-    ],
+        if (app.has('radios'))
+          for (final m in mixes)
+            _mixTile(t, m.look, m.name, m.who, PlaylistScreen.mix(m)),
+      ];
+      if (tiles.isEmpty) return const SizedBox.shrink();
+      return Padding(
+        padding: const EdgeInsets.only(top: 28),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            _header(t, 'Made for you', 'Mixes and radios'),
+            const SizedBox(height: 12),
+            _hList(tiles),
+          ],
+        ),
+      );
+    },
   );
+
+  Widget _mixTile(UT t, MixLook look, String name, String who, Widget screen) =>
+      Tap(
+        onTap: () => push(context, screen),
+        child: SizedBox(
+          width: 148,
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Container(
+                width: 148,
+                height: 148,
+                padding: const EdgeInsets.all(12),
+                decoration: BoxDecoration(
+                  color: look.bg,
+                  borderRadius: BorderRadius.circular(10),
+                ),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                  children: [
+                    Text(
+                      look.eyebrow.toUpperCase(),
+                      style: ts(11, 700, color: look.ink, spacing: 1.2),
+                    ),
+                    if (look.n != null)
+                      Text(
+                        look.n!,
+                        style: ts(
+                          56,
+                          800,
+                          color: look.ink,
+                          display: true,
+                          height: 0.9,
+                        ),
+                      )
+                    else
+                      Icon(look.icon, size: 44, color: look.ink),
+                  ],
+                ),
+              ),
+              const SizedBox(height: 6),
+              Text(name, style: ts(14, 700, color: t.tx)),
+              const SizedBox(height: 6),
+              Text(who, style: ts(12, 400, color: t.tx2, height: 1.35)),
+            ],
+          ),
+        ),
+      );
 
   // UNWIRED: albums outside the library are fake; see `freshAlbums` in
   // unwired.dart. Preview and open have nothing behind them.
@@ -364,7 +405,7 @@ class _HomeScreenState extends State<HomeScreen> with Refresh {
   );
 
   Widget _rediscover(UT t) => IfAny<Album>(
-    future: _rediscovered,
+    future: _rediscovered ??= app.api!.rediscover(),
     builder: (context, albums) => Padding(
       padding: const EdgeInsets.fromLTRB(16, 28, 16, 0),
       child: Column(
@@ -416,6 +457,15 @@ class _HomeScreenState extends State<HomeScreen> with Refresh {
     ),
   );
 }
+
+const _discoveryLabels = [
+  'Mostly favourites',
+  'Comfort zone',
+  'Balanced',
+  'Adventurous',
+  'Uncharted',
+];
+const _discoveryPcts = ['5 %', '15 %', '30 %', '50 %', '75 %'];
 
 String _ago(DateTime d) {
   final days = DateTime.now().difference(d).inDays;

@@ -274,6 +274,35 @@ class Cover extends StatelessWidget {
   }
 }
 
+/// How a daily mix or a tuned radio is drawn: a square of [bg] with [ink] on
+/// it, and a number for a daily mix or an icon for a radio.
+class MixLook {
+  const MixLook.radio(this.bg, this.ink, IconData this.icon) : n = null;
+
+  /// The canvas' four daily-mix colours, cycling. The number is the one in
+  /// the engine's id (`daily-2`), which counts its mixes best first.
+  factory MixLook.daily(ServerMix mix) {
+    final n = int.tryParse(RegExp(r'\d+$').stringMatch(mix.id) ?? '') ?? 1;
+    final (bg, ink) = _dailyColors[(n - 1) % _dailyColors.length];
+    return MixLook._(bg, ink, '$n'.padLeft(2, '0'));
+  }
+
+  const MixLook._(this.bg, this.ink, String this.n) : icon = null;
+
+  static const _dailyColors = [
+    (Color(0xFFD9573B), Color(0xFF1A0F0A)),
+    (Color(0xFF3E6B5A), Color(0xFFFFFFFF)),
+    (Color(0xFF5B3FA0), Color(0xFFFFFFFF)),
+    (Color(0xFFA4672B), Color(0xFFFFFFFF)),
+  ];
+
+  final Color bg, ink;
+  final String? n;
+  final IconData? icon;
+  bool get radio => n == null;
+  String get eyebrow => radio ? 'Radio' : 'Daily mix';
+}
+
 /// Filter chip (`chip()` in the canvas).
 class UtChip extends StatelessWidget {
   const UtChip(this.label, {super.key, required this.on, required this.onTap});

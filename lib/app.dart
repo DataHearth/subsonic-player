@@ -115,6 +115,22 @@ class AppState extends ChangeNotifier with Offline {
     notifyListeners();
   }
 
+  /// Sets the engine's discovery level, 0 to 4.
+  Future<void> setDiscovery(int level) async {
+    final server = api;
+    if (server == null || engine == null) return;
+    final EnginePrefs prefs;
+    try {
+      prefs = await server.setPreferences(discovery: level);
+    } on SubsonicError catch (err) {
+      toast(err.message);
+      return;
+    }
+    if (api != server || engine == null) return;
+    engine = Engine(engine!.features, prefs);
+    notifyListeners();
+  }
+
   /// On mobile data and nothing better.
   @override
   bool onCell = false;
@@ -686,11 +702,12 @@ String bytesLabel(int bytes) => bytes >= 1 << 30
     ? '${(bytes / (1 << 30)).toStringAsFixed(1)} GB'
     : '${(bytes / (1 << 20)).round()} MB';
 
-/// "9 tracks · 50 min", the canvas' album and playlist meta line.
-String tracksMeta(int count, int seconds) {
+/// "9 tracks · 50 min", the canvas' album and playlist meta line; a mix
+/// counts [noun]s.
+String tracksMeta(int count, int seconds, {String noun = 'track'}) {
   final m = (seconds / 60).round();
   final d = m >= 60 ? '${m ~/ 60} h ${m % 60} min' : '$m min';
-  return '$count ${count == 1 ? 'track' : 'tracks'} · $d';
+  return '$count ${count == 1 ? noun : '${noun}s'} · $d';
 }
 
 /// Plays [file] once it is cached, and until then the download that fills it.
