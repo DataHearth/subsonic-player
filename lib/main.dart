@@ -268,7 +268,8 @@ class MiniPlayer extends StatelessWidget {
                                             // UNWIRED: playback is always
                                             // local; the canvas shows the
                                             // active device here.
-                                            'This phone',
+                                            if (app.has('devices'))
+                                              'This phone',
                                           ].join(' · '),
                                     size: 14,
                                     weight: 700,
@@ -280,13 +281,14 @@ class MiniPlayer extends StatelessWidget {
                             ),
                           ),
                         ),
-                        IconTap(
-                          Icons.smartphone_rounded,
-                          size: 22,
-                          color: tint.ink,
-                          label: 'Play on another device',
-                          onTap: () => showDevicesSheet(context),
-                        ),
+                        if (app.has('devices'))
+                          IconTap(
+                            Icons.smartphone_rounded,
+                            size: 22,
+                            color: tint.ink,
+                            label: 'Play on another device',
+                            onTap: () => showDevicesSheet(context),
+                          ),
                         IconTap(
                           app.playing
                               ? Icons.pause_rounded

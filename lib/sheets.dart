@@ -66,8 +66,9 @@ class _SheetTitle extends StatelessWidget {
       Text(text, style: ts(size, 800, display: true, color: UT.of(context).tx));
 }
 
-// UNWIRED: the "why" of a recommendation needs a recommendation engine; Key,
-// Energy and the reasons are made up.
+// UNWIRED: Key and Energy are made up, shown only behind
+// `app.has('analysis')`; the reasons too, in a sheet opened only behind
+// `app.has('continuation')`.
 const _whyKey = 'E minor';
 const _whyEnergy = 8;
 const _whyReasons = [
@@ -160,8 +161,10 @@ Future<void> showWhySheet(BuildContext context) => showUtSheet(
           spacing: 8,
           children: [
             if (bpm > 0) stat('Tempo', '$bpm BPM'),
-            stat('Key', _whyKey),
-            stat('Energy', '$_whyEnergy / 10'),
+            if (app.has('analysis')) ...[
+              stat('Key', _whyKey),
+              stat('Energy', '$_whyEnergy / 10'),
+            ],
           ],
         ),
         const SizedBox(height: 16),
@@ -204,6 +207,7 @@ Future<void> showWhySheet(BuildContext context) => showUtSheet(
 enum _DeviceKind { phone, tv, laptop, speaker }
 
 // UNWIRED: no cast or remote-playback backend; the device list is made up.
+// The sheet opens only behind `app.has('devices')`.
 const _devices = [
   ('This phone', 'Playing here', _DeviceKind.phone),
   ('Living room TV', 'Undertone · Android TV', _DeviceKind.tv),
@@ -214,11 +218,11 @@ const _devices = [
 ];
 
 // UNWIRED: a Jam needs a server-side session and a web client; the code and
-// the QR placeholder are made up.
+// the QR placeholder are made up, shown only behind `app.has('jam')`.
 const _jamCode = 'HX4 92K';
 
-/// UNWIRED: whether this device hosts a Jam; kept here so the sheet reopens
-/// in the same state.
+/// UNWIRED: whether this device hosts a Jam, read only behind
+/// `app.has('jam')`; kept here so the sheet reopens in the same state.
 final _jamLive = ValueNotifier(false);
 
 IconData _deviceIcon(_DeviceKind k) => switch (k) {
@@ -289,7 +293,8 @@ class _DevicesBodyState extends State<_DevicesBody> {
     return ListenableBuilder(
       listenable: Listenable.merge([app, _jamLive]),
       builder: (context, _) {
-        final jam = _jamLive.value;
+        final canJam = app.has('jam');
+        final jam = canJam && _jamLive.value;
         Widget pill(String label, IconData? icon, bool on, VoidCallback f) =>
             Tap(
               onTap: f,
@@ -344,35 +349,37 @@ class _DevicesBodyState extends State<_DevicesBody> {
                   ],
                 ),
               ),
-              const SizedBox(height: 12),
-              Tap(
-                onTap: () {
-                  _jamLive.value = true;
-                  setState(() => _view = _DevView.invite);
-                  toast('Jam started');
-                },
-                child: Container(
-                  height: 48,
-                  decoration: BoxDecoration(
-                    borderRadius: BorderRadius.circular(24),
-                    border: Border.all(color: t.tx3),
-                  ),
-                  child: Row(
-                    mainAxisAlignment: MainAxisAlignment.center,
-                    children: [
-                      Icon(Icons.group_add_rounded, size: 20, color: t.tx),
-                      const SizedBox(width: 10),
-                      Text('Start a Jam', style: ts(15, 700, color: t.tx)),
-                    ],
+              if (canJam) ...[
+                const SizedBox(height: 12),
+                Tap(
+                  onTap: () {
+                    _jamLive.value = true;
+                    setState(() => _view = _DevView.invite);
+                    toast('Jam started');
+                  },
+                  child: Container(
+                    height: 48,
+                    decoration: BoxDecoration(
+                      borderRadius: BorderRadius.circular(24),
+                      border: Border.all(color: t.tx3),
+                    ),
+                    child: Row(
+                      mainAxisAlignment: MainAxisAlignment.center,
+                      children: [
+                        Icon(Icons.group_add_rounded, size: 20, color: t.tx),
+                        const SizedBox(width: 10),
+                        Text('Start a Jam', style: ts(15, 700, color: t.tx)),
+                      ],
+                    ),
                   ),
                 ),
-              ),
-              const SizedBox(height: 8),
-              Text(
-                'Listen together. Friends join from their phone, no app needed.',
-                textAlign: TextAlign.center,
-                style: ts(12, 400, color: t.tx3),
-              ),
+                const SizedBox(height: 8),
+                Text(
+                  'Listen together. Friends join from their phone, no app needed.',
+                  textAlign: TextAlign.center,
+                  style: ts(12, 400, color: t.tx3),
+                ),
+              ],
             ] else
               Container(
                 padding: const EdgeInsets.all(14),
@@ -461,21 +468,22 @@ class _DevicesBodyState extends State<_DevicesBody> {
                 sub: d.$2,
                 subColor: t.tx3,
               ),
-            Tap(
-              onTap: () {
-                Navigator.pop(context);
-                pushRoot(context, const JamGuestScreen());
-              },
-              child: SizedBox(
-                height: 48,
-                child: Center(
-                  child: Text(
-                    'Preview what guests see',
-                    style: ts(14, 600, color: t.acTx),
+            if (canJam)
+              Tap(
+                onTap: () {
+                  Navigator.pop(context);
+                  pushRoot(context, const JamGuestScreen());
+                },
+                child: SizedBox(
+                  height: 48,
+                  child: Center(
+                    child: Text(
+                      'Preview what guests see',
+                      style: ts(14, 600, color: t.acTx),
+                    ),
                   ),
                 ),
               ),
-            ),
           ],
         );
       },
@@ -847,6 +855,8 @@ class _EqBodyState extends State<_EqBody> {
   }
 }
 
+/// UNWIRED: the profiles are sample data; the sheet opens only behind
+/// `app.has('profiles')`.
 Future<void> showProfilesSheet(BuildContext context) => showUtSheet(
   context,
   title: null,
@@ -1393,6 +1403,39 @@ class _CreateBodyState extends State<_CreateBody> {
           ),
         ),
       ],
+    );
+  }
+}
+
+/// The user's initial, which opens the profiles when the engine has them.
+class ProfileAvatar extends StatelessWidget {
+  const ProfileAvatar({super.key});
+
+  @override
+  Widget build(BuildContext context) {
+    final t = UT.of(context);
+    final user = app.api?.user.trim() ?? '';
+    final avatar = SizedBox(
+      width: 44,
+      height: 44,
+      child: Center(
+        child: Container(
+          width: 34,
+          height: 34,
+          alignment: Alignment.center,
+          decoration: BoxDecoration(color: t.ac, shape: BoxShape.circle),
+          child: Text(
+            user.isEmpty ? '?' : user[0].toUpperCase(),
+            style: ts(15, 700, color: t.onAc),
+          ),
+        ),
+      ),
+    );
+    if (!app.has('profiles')) return avatar;
+    return Tap(
+      onTap: () => showProfilesSheet(context),
+      label: 'Switch profile',
+      child: avatar,
     );
   }
 }

@@ -7,7 +7,8 @@ import 'widgets.dart';
 typedef _Track = ({String title, String artist, String reason});
 
 // UNWIRED: a Jam needs a server-side session; guests would see the host's real
-// queue. Everything shown here is made up.
+// queue. Everything shown here is made up, and opens only from the devices
+// sheet, behind `app.has('jam')`.
 const _jamNow = (title: 'Eagle Fly Free', artist: 'Helloween', pct: 0.34);
 const _jamNext = <_Track>[
   (

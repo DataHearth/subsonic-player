@@ -19,11 +19,7 @@ class HomeScreen extends StatefulWidget {
 
 class _HomeScreenState extends State<HomeScreen> with Refresh {
   late Future<List<Album>> _recent = _recentAlbums();
-  late final Future<List<Album>> _random = app.api!.albums(
-    'random',
-    size: 4,
-    kept: true,
-  );
+  late final Future<List<Album>> _rediscovered = app.api!.rediscover();
 
   Future<List<Album>> _recentAlbums() async {
     final recent = await app.api!.albums('recent', size: 5, kept: true);
@@ -45,69 +41,49 @@ class _HomeScreenState extends State<HomeScreen> with Refresh {
   @override
   Widget build(BuildContext context) {
     final t = UT.of(context);
-    final user = app.api!.user.trim();
-    // Not a ListView: it drops a section scrolled out of view, and the section
-    // comes back as a spinner of another height for a frame, which jumps.
-    return SingleChildScrollView(
-      padding: const EdgeInsets.fromLTRB(0, 8, 0, 24),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        children: [
-          Padding(
-            padding: const EdgeInsets.fromLTRB(8, 0, 12, 0),
-            child: Row(
-              children: [
-                Tap(
-                  onTap: () => showProfilesSheet(context),
-                  label: 'Switch profile',
-                  child: SizedBox(
-                    width: 44,
-                    height: 44,
-                    child: Center(
-                      child: Container(
-                        width: 34,
-                        height: 34,
-                        alignment: Alignment.center,
-                        decoration: BoxDecoration(
-                          color: t.ac,
-                          shape: BoxShape.circle,
-                        ),
-                        child: Text(
-                          user.isEmpty ? '?' : user[0].toUpperCase(),
-                          style: ts(15, 700, color: t.onAc),
-                        ),
-                      ),
-                    ),
+    // Listens to the app: the engine, which gates most sections, is known
+    // only after the screen opens.
+    return ListenableBuilder(
+      listenable: app,
+      // Not a ListView: it drops a section scrolled out of view, and the
+      // section comes back as a spinner of another height for a frame, which
+      // jumps.
+      builder: (context, _) => SingleChildScrollView(
+        padding: const EdgeInsets.fromLTRB(0, 8, 0, 24),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            Padding(
+              padding: const EdgeInsets.fromLTRB(8, 0, 12, 0),
+              child: Row(
+                children: [
+                  const ProfileAvatar(),
+                  const SizedBox(width: 8),
+                  Expanded(child: Text(_greeting, style: hTitle(t))),
+                  IconTap(
+                    Icons.settings_outlined,
+                    label: 'Settings',
+                    size: 22,
+                    onTap: () => push(context, const SettingsScreen()),
                   ),
-                ),
-                const SizedBox(width: 8),
-                Expanded(child: Text(_greeting, style: hTitle(t))),
-                IconTap(
-                  Icons.settings_outlined,
-                  label: 'Settings',
-                  size: 22,
-                  onTap: () => push(context, const SettingsScreen()),
-                ),
-              ],
+                ],
+              ),
             ),
-          ),
-          const SizedBox(height: 28),
-          _quick(t),
-          const SizedBox(height: 28),
-          _discovery(t),
-          const SizedBox(height: 28),
-          _madeForYou(t),
-          const SizedBox(height: 28),
-          _newToYou(t),
-          const SizedBox(height: 28),
-          _rediscover(t),
-        ],
+            const SizedBox(height: 28),
+            _quick(t),
+            for (final (feature, section) in [
+              ('preferences', _discovery),
+              ('mixes', _madeForYou),
+              ('outside', _newToYou),
+              ('rediscover', _rediscover),
+            ])
+              if (app.has(feature)) ...[const SizedBox(height: 28), section(t)],
+          ],
+        ),
       ),
     );
   }
 
-  // UNWIRED: approximation of the canvas' mixed tile set (liked songs, mixes,
-  // albums, smart playlist). Real data: Liked songs plus recently played albums.
   Widget _quick(UT t) => Padding(
     padding: const EdgeInsets.symmetric(horizontal: 16),
     child: Loader<List<Album>>(
@@ -143,74 +119,71 @@ class _HomeScreenState extends State<HomeScreen> with Refresh {
     ),
   );
 
-  Widget _discovery(UT t) => ListenableBuilder(
-    listenable: app,
-    builder: (context, _) {
-      final level = (int.tryParse(app.str('discovery', '2')) ?? 2).clamp(0, 4);
-      return Container(
-        margin: const EdgeInsets.symmetric(horizontal: 16),
-        padding: const EdgeInsets.all(16),
-        decoration: BoxDecoration(
-          color: t.s1,
-          borderRadius: BorderRadius.circular(16),
-        ),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.stretch,
-          children: [
-            Row(
-              crossAxisAlignment: CrossAxisAlignment.baseline,
-              textBaseline: TextBaseline.alphabetic,
-              mainAxisAlignment: MainAxisAlignment.spaceBetween,
-              children: [
-                Text('Discovery', style: ts(15, 700, color: t.tx)),
-                Text(discoveryLabels[level], style: ts(13, 600, color: t.acTx)),
-              ],
-            ),
-            const SizedBox(height: 8),
-            // UNWIRED: the level is persisted but nothing reads it.
-            Row(
-              children: [
-                for (var i = 0; i < 5; i++) ...[
-                  if (i > 0) const SizedBox(width: 6),
-                  Expanded(
-                    child: Tap(
-                      label: discoveryLabels[i],
-                      onTap: () => app.setStr('discovery', '$i'),
-                      child: SizedBox(
-                        height: 36,
-                        child: Center(
-                          child: AnimatedContainer(
-                            duration: Duration(milliseconds: 100 + i * 15),
-                            height: 8,
-                            decoration: BoxDecoration(
-                              color: i <= level ? t.ac : t.s3,
-                              borderRadius: BorderRadius.circular(4),
-                            ),
+  Widget _discovery(UT t) {
+    final level = (int.tryParse(app.str('discovery', '2')) ?? 2).clamp(0, 4);
+    return Container(
+      margin: const EdgeInsets.symmetric(horizontal: 16),
+      padding: const EdgeInsets.all(16),
+      decoration: BoxDecoration(
+        color: t.s1,
+        borderRadius: BorderRadius.circular(16),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          Row(
+            crossAxisAlignment: CrossAxisAlignment.baseline,
+            textBaseline: TextBaseline.alphabetic,
+            mainAxisAlignment: MainAxisAlignment.spaceBetween,
+            children: [
+              Text('Discovery', style: ts(15, 700, color: t.tx)),
+              Text(discoveryLabels[level], style: ts(13, 600, color: t.acTx)),
+            ],
+          ),
+          const SizedBox(height: 8),
+          // UNWIRED: the level is persisted but nothing reads it.
+          Row(
+            children: [
+              for (var i = 0; i < 5; i++) ...[
+                if (i > 0) const SizedBox(width: 6),
+                Expanded(
+                  child: Tap(
+                    label: discoveryLabels[i],
+                    onTap: () => app.setStr('discovery', '$i'),
+                    child: SizedBox(
+                      height: 36,
+                      child: Center(
+                        child: AnimatedContainer(
+                          duration: Duration(milliseconds: 100 + i * 15),
+                          height: 8,
+                          decoration: BoxDecoration(
+                            color: i <= level ? t.ac : t.s3,
+                            borderRadius: BorderRadius.circular(4),
                           ),
                         ),
                       ),
                     ),
                   ),
-                ],
+                ),
+              ],
+            ],
+          ),
+          const SizedBox(height: 8),
+          DefaultTextStyle(
+            style: ts(12, 400, color: t.tx3),
+            child: Row(
+              mainAxisAlignment: MainAxisAlignment.spaceBetween,
+              children: [
+                const Text('Familiar'),
+                Text('${discoveryPcts[level]} new to you'),
+                const Text('New'),
               ],
             ),
-            const SizedBox(height: 8),
-            DefaultTextStyle(
-              style: ts(12, 400, color: t.tx3),
-              child: Row(
-                mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                children: [
-                  const Text('Familiar'),
-                  Text('${discoveryPcts[level]} new to you'),
-                  const Text('New'),
-                ],
-              ),
-            ),
-          ],
-        ),
-      );
-    },
-  );
+          ),
+        ],
+      ),
+    );
+  }
 
   Widget _header(UT t, String title, [String? hint]) => Padding(
     padding: const EdgeInsets.symmetric(horizontal: 16),
@@ -239,61 +212,62 @@ class _HomeScreenState extends State<HomeScreen> with Refresh {
     ),
   );
 
-  // UNWIRED: mixes are fake; see `mixes` in unwired.dart.
+  // UNWIRED: tuned radios are fake; see `mixes` in unwired.dart.
   Widget _madeForYou(UT t) => Column(
     crossAxisAlignment: CrossAxisAlignment.stretch,
     children: [
       _header(t, 'Made for you', 'Mixes and radios'),
       const SizedBox(height: 12),
       _hList([
-        for (final m in mixes)
-          Tap(
-            onTap: () => push(context, PlaylistScreen.mix(m)),
-            child: SizedBox(
-              width: 148,
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Container(
-                    width: 148,
-                    height: 148,
-                    padding: const EdgeInsets.all(12),
-                    decoration: BoxDecoration(
-                      color: m.bg,
-                      borderRadius: BorderRadius.circular(10),
-                    ),
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                      children: [
-                        Text(
-                          m.eyebrow.toUpperCase(),
-                          style: ts(11, 700, color: m.ink, spacing: 1.2),
-                        ),
-                        if (m.n != null)
+        if (app.has('radios'))
+          for (final m in mixes)
+            Tap(
+              onTap: () => push(context, PlaylistScreen.mix(m)),
+              child: SizedBox(
+                width: 148,
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Container(
+                      width: 148,
+                      height: 148,
+                      padding: const EdgeInsets.all(12),
+                      decoration: BoxDecoration(
+                        color: m.bg,
+                        borderRadius: BorderRadius.circular(10),
+                      ),
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                        children: [
                           Text(
-                            m.n!,
-                            style: ts(
-                              56,
-                              800,
-                              color: m.ink,
-                              display: true,
-                              height: 0.9,
-                            ),
-                          )
-                        else
-                          Icon(m.icon, size: 44, color: m.ink),
-                      ],
+                            m.eyebrow.toUpperCase(),
+                            style: ts(11, 700, color: m.ink, spacing: 1.2),
+                          ),
+                          if (m.n != null)
+                            Text(
+                              m.n!,
+                              style: ts(
+                                56,
+                                800,
+                                color: m.ink,
+                                display: true,
+                                height: 0.9,
+                              ),
+                            )
+                          else
+                            Icon(m.icon, size: 44, color: m.ink),
+                        ],
+                      ),
                     ),
-                  ),
-                  const SizedBox(height: 6),
-                  Text(m.name, style: ts(14, 700, color: t.tx)),
-                  const SizedBox(height: 6),
-                  Text(m.who, style: ts(12, 400, color: t.tx2, height: 1.35)),
-                ],
+                    const SizedBox(height: 6),
+                    Text(m.name, style: ts(14, 700, color: t.tx)),
+                    const SizedBox(height: 6),
+                    Text(m.who, style: ts(12, 400, color: t.tx2, height: 1.35)),
+                  ],
+                ),
               ),
             ),
-          ),
       ]),
     ],
   );
@@ -390,8 +364,6 @@ class _HomeScreenState extends State<HomeScreen> with Refresh {
     ],
   );
 
-  // UNWIRED: random albums stand in for "least recently played"; Subsonic has
-  // no such query.
   Widget _rediscover(UT t) => Padding(
     padding: const EdgeInsets.symmetric(horizontal: 16),
     child: Column(
@@ -400,7 +372,7 @@ class _HomeScreenState extends State<HomeScreen> with Refresh {
         Text('Rediscover', style: hSection(t)),
         const SizedBox(height: 12),
         Loader<List<Album>>(
-          future: _random,
+          future: _rediscovered,
           builder: (context, albums) => Column(
             children: [
               for (final a in albums)

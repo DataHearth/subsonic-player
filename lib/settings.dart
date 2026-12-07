@@ -82,10 +82,12 @@ class SettingsScreen extends StatelessWidget {
               onTap: () => push(context, const _AddServer()),
             ),
           ]),
-        _Group('Profiles', [
-          // UNWIRED: profiles are sample data; the value would be the profile name.
-          _NavRow('Current profile', onTap: () => showProfilesSheet(context)),
-        ]),
+        if (app.has('profiles'))
+          _Group('Profiles', [
+            // UNWIRED: profiles are sample data; the value would be the
+            // profile name.
+            _NavRow('Current profile', onTap: () => showProfilesSheet(context)),
+          ]),
         _Group('Appearance', [
           _NavRow(
             'Theme',
@@ -146,23 +148,31 @@ class SettingsScreen extends StatelessWidget {
           ),
           _Toggle('Download on mobile data', 'cellDl'),
         ]),
-        // UNWIRED: the whole group is stored, no recommendation engine reads it.
-        _Group('Recommendations', [
-          _NavRow(
-            'Engine',
-            value: app.str('engine', 'Not set'),
-            sub: 'On this device, on your server, or ListenBrainz',
-            onTap: () => push(context, const _SubScreen('engine')),
-          ),
-          _Toggle('Learn from what I play', 'learnPlays', fallback: true),
-          _Toggle('Learn from tracks I skip', 'learnSkips', fallback: true),
-          _Toggle('Use my favourites and ratings', 'learnFav', fallback: true),
-          _Toggle(
-            'Suggest music outside my library',
-            'outside',
-            fallback: true,
-            sub: 'Shows previews and a wishlist',
-          ),
+        // UNWIRED: the engine rows are stored, no recommendation engine reads
+        // them. The history is this device's, so it stays without an engine.
+        _Group(app.has('preferences') ? 'Recommendations' : 'History', [
+          if (app.has('preferences')) ...[
+            _NavRow(
+              'Engine',
+              value: app.str('engine', 'Not set'),
+              sub: 'On this device, on your server, or ListenBrainz',
+              onTap: () => push(context, const _SubScreen('engine')),
+            ),
+            _Toggle('Learn from what I play', 'learnPlays', fallback: true),
+            _Toggle('Learn from tracks I skip', 'learnSkips', fallback: true),
+            _Toggle(
+              'Use my favourites and ratings',
+              'learnFav',
+              fallback: true,
+            ),
+          ],
+          if (app.has('outside'))
+            _Toggle(
+              'Suggest music outside my library',
+              'outside',
+              fallback: true,
+              sub: 'Shows previews and a wishlist',
+            ),
           _NavRow(
             'Listening history',
             value: 'Export or clear',
@@ -170,18 +180,19 @@ class SettingsScreen extends StatelessWidget {
           ),
         ]),
         // UNWIRED: remote control of this device is stored, nothing listens.
-        _Group('Devices', [
-          _NavRow(
-            'Cast and connected devices',
-            value: 'This phone',
-            onTap: () => showDevicesSheet(context),
-          ),
-          _Toggle(
-            'Let my other devices control this one',
-            'remote',
-            fallback: true,
-          ),
-        ]),
+        if (app.has('devices'))
+          _Group('Devices', [
+            _NavRow(
+              'Cast and connected devices',
+              value: 'This phone',
+              onTap: () => showDevicesSheet(context),
+            ),
+            _Toggle(
+              'Let my other devices control this one',
+              'remote',
+              fallback: true,
+            ),
+          ]),
         _Group('About', [
           _NavRow(
             'Undertone',
@@ -355,11 +366,12 @@ class _SubScreen extends StatelessWidget {
               }
             }),
             // UNWIRED: an import needs the Last.fm or ListenBrainz API.
-            _Btn(
-              'Import from Last.fm or ListenBrainz',
-              _BtnKind.secondary,
-              () => unwired('Import listening history'),
-            ),
+            if (app.has('historyImport'))
+              _Btn(
+                'Import from Last.fm or ListenBrainz',
+                _BtnKind.secondary,
+                () => unwired('Import listening history'),
+              ),
             _Btn('Clear history', _BtnKind.danger, () {
               app.clearHistory();
               toast('History cleared');

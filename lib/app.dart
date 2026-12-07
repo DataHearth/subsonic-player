@@ -55,6 +55,10 @@ void toast(String message, {String? action, VoidCallback? onAction}) {
 /// Marks a control of the design canvas that has nothing behind it yet.
 /// `rg "unwired\(|UNWIRED"` lists everything that is not wired: calls to this
 /// function, `// UNWIRED:` comments, and the sample data in `unwired.dart`.
+///
+/// Sample data and these calls are reachable only behind [AppState.has]: a
+/// marker sits in a declaration that asks `app.has(...)`, or names the gate
+/// that guards every way to it. `test/gate_test.dart` holds the line.
 void unwired(String what) => toast('Not wired yet: $what');
 
 /// Lets the hosts the user chose to trust present any certificate. Covers the
@@ -83,6 +87,29 @@ class AppState extends ChangeNotifier with Offline {
 
   /// Every saved server; [api] is the one in use.
   List<Subsonic> servers = [];
+
+  /// The Undertone engine in front of [api], null when there is none.
+  Engine? engine;
+
+  /// Whether the engine provides [feature] and the user has recommendations
+  /// on. Every engine-backed surface is built only when this holds.
+  bool has(String feature) {
+    final e = engine;
+    return e != null && e.prefs.enabled && e.features.contains(feature);
+  }
+
+  Future<void> loadEngine() async {
+    final server = api;
+    Engine? found;
+    try {
+      found = await server?.engine();
+    } on SubsonicError {
+      found = null;
+    }
+    if (api != server) return;
+    engine = found;
+    notifyListeners();
+  }
 
   /// On mobile data and nothing better.
   @override
@@ -129,7 +156,10 @@ class AppState extends ChangeNotifier with Offline {
             servers.length - 1,
           )];
       _keepAnswers();
+      unawaited(loadEngine());
     }
+    // An engine that came or went since the kept answer shows at once.
+    fresh.addListener(() => unawaited(loadEngine()));
     try {
       final net = Connectivity();
       _network(await net.checkConnectivity());
@@ -283,7 +313,9 @@ class AppState extends ChangeNotifier with Offline {
     queue = [];
     live = null;
     api = server;
+    engine = null;
     _keepAnswers();
+    unawaited(loadEngine());
     for (var i = 0; i < tabNavs.length; i++) {
       tabNavs[i] = GlobalKey<NavigatorState>();
     }

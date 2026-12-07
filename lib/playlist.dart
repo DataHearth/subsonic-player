@@ -28,7 +28,7 @@ class PlaylistScreen extends StatefulWidget {
   /// The starred songs ("Liked songs").
   const PlaylistScreen.liked({super.key}) : id = null, liked = true, mix = null;
 
-  /// A "Made for you" mix or radio from `unwired.dart`.
+  /// A tuned radio from `unwired.dart`.
   const PlaylistScreen.mix(Mix this.mix, {super.key})
     : id = null,
       liked = false;
@@ -48,16 +48,12 @@ class _PlaylistScreenState extends State<PlaylistScreen> {
     final api = app.api!;
     final mix = widget.mix;
     if (mix != null) {
-      // UNWIRED: a mix is random songs standing in for a selection based on
-      // listening taste, which needs a recommendation engine.
-      final songs = await api.randomSongs(size: 30);
-      final minutes = (songs.fold(0, (a, s) => a + s.duration) / 60).round();
+      // UNWIRED: a tuned radio has no songs until the engine provides them;
+      // it opens only behind `app.has('radios')`.
       return _Data(
         mix.who,
-        mix.radio
-            ? 'Endless radio'
-            : 'Made for you · ${songs.length} songs · $minutes min',
-        Pack.list('mix:${mix.id}', mix.name, songs),
+        'Endless radio',
+        Pack.list('mix:${mix.id}', mix.name, const []),
       );
     }
     // From the server, or from the download when it is out of reach.

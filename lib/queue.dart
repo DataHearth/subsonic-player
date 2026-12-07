@@ -58,16 +58,19 @@ class QueueScreen extends StatelessWidget {
                             style: ts(16, 700, color: tint.ink),
                           ),
                         ),
-                        Transform.translate(
-                          offset: const Offset(8, 0),
-                          child: IconTap(
-                            Icons.group_outlined,
-                            size: 22,
-                            color: tint.ink,
-                            label: 'Jam and devices',
-                            onTap: () => showDevicesSheet(context),
-                          ),
-                        ),
+                        if (app.has('devices'))
+                          Transform.translate(
+                            offset: const Offset(8, 0),
+                            child: IconTap(
+                              Icons.group_outlined,
+                              size: 22,
+                              color: tint.ink,
+                              label: 'Jam and devices',
+                              onTap: () => showDevicesSheet(context),
+                            ),
+                          )
+                        else
+                          const SizedBox(width: 44),
                       ],
                     ),
                   ),

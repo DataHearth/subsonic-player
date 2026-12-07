@@ -1,13 +1,14 @@
 /// UNWIRED: sample data copied from the design canvas for features no
 /// Subsonic server provides. Everything here is fake and shared by several
-/// screens; data that only one screen fakes sits in that screen's file under
-/// its own `// UNWIRED:` comment.
+/// screens, and reachable only behind `app.has(...)`; data that only one
+/// screen fakes sits in that screen's file under its own `// UNWIRED:`
+/// comment.
 library;
 
 import 'package:material_ui/material_ui.dart';
 
-/// "Made for you" tiles. Daily mixes and tuned radios need a recommendation
-/// engine; opening one plays random songs from the server instead.
+/// Tuned radios of "Made for you", shown only behind `app.has('radios')`;
+/// opening one plays nothing yet.
 class Mix {
   const Mix(
     this.id,
@@ -29,38 +30,6 @@ class Mix {
 }
 
 const mixes = [
-  Mix(
-    'm1',
-    'Speed & Steel',
-    'Helloween, Gamma Ray, Stratovarius',
-    Color(0xFFD9573B),
-    Color(0xFF1A0F0A),
-    n: '01',
-  ),
-  Mix(
-    'm2',
-    'Late Shift',
-    'Nujabes, BADBADNOTGOOD and jazzhop',
-    Color(0xFF3E6B5A),
-    Color(0xFFFFFFFF),
-    n: '02',
-  ),
-  Mix(
-    'm3',
-    'Frenchcore Rush',
-    'Dr. Peacock, Sefa and more',
-    Color(0xFF5B3FA0),
-    Color(0xFFFFFFFF),
-    n: '03',
-  ),
-  Mix(
-    'm4',
-    'Classic Riffs',
-    'Aerosmith, Iron Maiden and more',
-    Color(0xFFA4672B),
-    Color(0xFFFFFFFF),
-    n: '04',
-  ),
   Mix(
     'r-focus',
     'Focus',

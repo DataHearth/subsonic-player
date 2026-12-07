@@ -293,8 +293,6 @@ class _AlbumBodyState extends State<_AlbumBody> {
     );
   }
 
-  // UNWIRED: the canvas' "Fans also play" lists albums from similar artists;
-  // there is no such source, so this shows other albums by the same artist.
   Widget _moreBy(BuildContext context, UT t) => FutureBuilder<Artist>(
     future: _artist,
     builder: (context, snap) {

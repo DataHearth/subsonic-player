@@ -43,6 +43,7 @@ class _Hit {
 }
 
 const _scopes = ['Everything', 'In my library', 'Discover'];
+const _discover = 2;
 
 const _tilePalette = [
   Color(0xFF7A3B2E),
@@ -239,17 +240,21 @@ class _SearchScreenState extends State<SearchScreen> with Refresh {
                   ),
                 ),
                 const SizedBox(height: 20),
-                Row(
-                  children: [
-                    for (var i = 0; i < _scopes.length; i++) ...[
-                      if (i > 0) const SizedBox(width: 8),
-                      UtChip(
-                        _scopes[i],
-                        on: _scope == i,
-                        onTap: () => setState(() => _scope = i),
-                      ),
+                ListenableBuilder(
+                  listenable: app,
+                  builder: (context, _) => Row(
+                    children: [
+                      for (var i = 0; i < _scopes.length; i++)
+                        if (i != _discover || app.has('outside')) ...[
+                          if (i > 0) const SizedBox(width: 8),
+                          UtChip(
+                            _scopes[i],
+                            on: _scope == i,
+                            onTap: () => setState(() => _scope = i),
+                          ),
+                        ],
                     ],
-                  ],
+                  ),
                 ),
                 const SizedBox(height: 20),
                 if (searching) _results(t) else _recentsSection(t),
@@ -265,7 +270,7 @@ class _SearchScreenState extends State<SearchScreen> with Refresh {
   Widget _results(UT t) {
     // UNWIRED: "Discover" (music outside the library) has no data source, and
     // "Everything" can only cover the library: search3 searches nothing else.
-    final discover = _scope == 2;
+    final discover = _scope == _discover && app.has('outside');
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [

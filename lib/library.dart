@@ -162,17 +162,18 @@ class _LibraryScreenState extends State<LibraryScreen> with Refresh {
           played: app.playedAt('station:${s.id}'),
           radio: true,
         ),
-      // UNWIRED: the mixes and tuned radios are the sample ones of the home.
-      for (final m in mixes)
-        _Item(
-          i++,
-          m.radio ? _Kind.radio : _Kind.playlist,
-          m.name,
-          '${m.eyebrow} · ${m.who}',
-          () => push(context, PlaylistScreen.mix(m)),
-          mix: m,
-          played: app.playedAt('mix:${m.id}'),
-        ),
+      // UNWIRED: the tuned radios are the sample ones of the home.
+      if (app.has('radios'))
+        for (final m in mixes)
+          _Item(
+            i++,
+            m.radio ? _Kind.radio : _Kind.playlist,
+            m.name,
+            '${m.eyebrow} · ${m.who}',
+            () => push(context, PlaylistScreen.mix(m)),
+            mix: m,
+            played: app.playedAt('mix:${m.id}'),
+          ),
       for (final a in albums)
         _Item(
           i++,
@@ -319,7 +320,6 @@ class _LibraryScreenState extends State<LibraryScreen> with Refresh {
   );
 
   Widget _header(UT t) {
-    final user = app.api!.user.trim();
     return Padding(
       padding: const EdgeInsets.only(top: 8, bottom: 16),
       child: Column(
@@ -329,29 +329,7 @@ class _LibraryScreenState extends State<LibraryScreen> with Refresh {
             padding: const EdgeInsets.symmetric(horizontal: 8),
             child: Row(
               children: [
-                Tap(
-                  label: 'Switch profile',
-                  onTap: () => showProfilesSheet(context),
-                  child: SizedBox(
-                    width: 44,
-                    height: 44,
-                    child: Center(
-                      child: Container(
-                        width: 34,
-                        height: 34,
-                        alignment: Alignment.center,
-                        decoration: BoxDecoration(
-                          color: t.ac,
-                          shape: BoxShape.circle,
-                        ),
-                        child: Text(
-                          user.isEmpty ? '?' : user[0].toUpperCase(),
-                          style: ts(15, 700, color: t.onAc),
-                        ),
-                      ),
-                    ),
-                  ),
-                ),
+                const ProfileAvatar(),
                 const SizedBox(width: 8),
                 Expanded(child: Text('Library', style: hTitle(t))),
                 const SizedBox(width: 8),

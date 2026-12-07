@@ -363,24 +363,25 @@ class _NowPlayingScreenState extends State<NowPlayingScreen> {
           chip('${song.bpm} BPM'),
         ],
         const Spacer(),
-        Tap(
-          onTap: () => showWhySheet(context),
-          child: Container(
-            height: 32,
-            padding: const EdgeInsets.symmetric(horizontal: 10),
-            decoration: BoxDecoration(
-              color: tint.chip,
-              borderRadius: BorderRadius.circular(16),
-            ),
-            child: Row(
-              children: [
-                Icon(Icons.auto_awesome_rounded, size: 13, color: tint.ink),
-                const SizedBox(width: 5),
-                Text('Why this?', style: ts(12, 700, color: tint.ink)),
-              ],
+        if (app.has('continuation'))
+          Tap(
+            onTap: () => showWhySheet(context),
+            child: Container(
+              height: 32,
+              padding: const EdgeInsets.symmetric(horizontal: 10),
+              decoration: BoxDecoration(
+                color: tint.chip,
+                borderRadius: BorderRadius.circular(16),
+              ),
+              child: Row(
+                children: [
+                  Icon(Icons.auto_awesome_rounded, size: 13, color: tint.ink),
+                  const SizedBox(width: 5),
+                  Text('Why this?', style: ts(12, 700, color: tint.ink)),
+                ],
+              ),
             ),
           ),
-        ),
       ],
     );
   }
@@ -523,28 +524,31 @@ class _NowPlayingScreenState extends State<NowPlayingScreen> {
         width: MediaQuery.sizeOf(context).width - 28,
         child: Row(
           children: [
-            Expanded(
-              child: Tap(
-                label: 'Play on another device',
-                onTap: () => showDevicesSheet(context),
-                child: SizedBox(
-                  height: 44,
-                  child: Row(
-                    children: [
-                      const SizedBox(width: 10),
-                      Icon(
-                        Icons.phone_android_rounded,
-                        size: 20,
-                        color: tint.ink,
-                      ),
-                      const SizedBox(width: 8),
-                      // UNWIRED: playback only ever happens on this device.
-                      Text('This phone', style: ts(13, 600, color: tint.ink)),
-                    ],
+            if (app.has('devices'))
+              Expanded(
+                child: Tap(
+                  label: 'Play on another device',
+                  onTap: () => showDevicesSheet(context),
+                  child: SizedBox(
+                    height: 44,
+                    child: Row(
+                      children: [
+                        const SizedBox(width: 10),
+                        Icon(
+                          Icons.phone_android_rounded,
+                          size: 20,
+                          color: tint.ink,
+                        ),
+                        const SizedBox(width: 8),
+                        // UNWIRED: playback only ever happens on this device.
+                        Text('This phone', style: ts(13, 600, color: tint.ink)),
+                      ],
+                    ),
                   ),
                 ),
-              ),
-            ),
+              )
+            else
+              const Spacer(),
             if (!live)
               IconTap(
                 Icons.lyrics_outlined,

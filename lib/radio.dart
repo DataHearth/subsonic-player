@@ -8,12 +8,14 @@ import 'subsonic.dart';
 import 'theme.dart';
 import 'widgets.dart';
 
-// UNWIRED: the "Audio analysis" percentage of the canvas. No Subsonic call
-// reports how much of the library has tempo/key/energy analysis.
+// UNWIRED: the "Audio analysis" percentage of the canvas, shown only behind
+// `app.has('analysis')`. No Subsonic call reports how much of the library has
+// tempo/key/energy analysis.
 const _analysisPct = 92;
 
-// UNWIRED: sample smart playlists copied from the canvas; the Subsonic API has
-// no smart playlists (rules evaluated by the server).
+// UNWIRED: sample smart playlists copied from the canvas, shown only behind
+// `app.has('smartPlaylists')`; the Subsonic API has no smart playlists (rules
+// evaluated by the server).
 const _smartSamples = [
   (
     'Fast & loud',
@@ -32,7 +34,8 @@ const _smartSamples = [
   ),
 ];
 
-// UNWIRED: rule chips of the "New smart playlist" sheet, nothing evaluates them.
+// UNWIRED: rule chips of the "New smart playlist" sheet, nothing evaluates
+// them; the sheet opens only behind `app.has('smartPlaylists')`.
 const _smartRules = [
   'Above 160 BPM',
   'Energy 7+',
@@ -72,10 +75,12 @@ String _summary({
   required int tempoHi,
   required Iterable<String> eras,
   required bool outside,
-}) =>
-    '${seeds.isEmpty ? 'Your taste' : seeds.join(', ')} · $energy'
-    ' · $tempoLo–$tempoHi BPM · ${eras.isEmpty ? 'any era' : eras.join(', ')}'
-    '${outside ? ' · with new music' : ''}';
+}) => [
+  seeds.isEmpty ? 'Your taste' : seeds.join(', '),
+  if (app.has('radios')) ...[energy, '$tempoLo–$tempoHi BPM'],
+  eras.isEmpty ? 'any era' : eras.join(', '),
+  if (outside && app.has('outside')) 'with new music',
+].join(' · ');
 
 class RadioScreen extends StatefulWidget {
   const RadioScreen({super.key});
@@ -220,13 +225,15 @@ class _RadioScreenState extends State<RadioScreen> with Refresh {
       var songs = await _fetch();
       // UNWIRED: most servers do not report BPM, so the tempo range only
       // filters songs that carry one; songs without a BPM are kept.
-      songs = [
-        for (final s in songs)
-          if (s.bpm == null ||
-              s.bpm! <= 0 ||
-              (s.bpm! >= _tempoLo && s.bpm! <= _tempoHi))
-            s,
-      ];
+      if (app.has('radios')) {
+        songs = [
+          for (final s in songs)
+            if (s.bpm == null ||
+                s.bpm! <= 0 ||
+                (s.bpm! >= _tempoLo && s.bpm! <= _tempoHi))
+              s,
+        ];
+      }
       if (!mounted) return;
       if (songs.isEmpty) {
         toast('No songs match this radio');
@@ -298,7 +305,7 @@ class _RadioScreenState extends State<RadioScreen> with Refresh {
               ),
               _seedsCard(t),
               _tuneCard(t),
-              _analysisCard(t),
+              if (app.has('analysis')) _analysisCard(t),
               _section(t, 'Your radios', [
                 for (final r in saved)
                   _row(
@@ -323,7 +330,7 @@ class _RadioScreenState extends State<RadioScreen> with Refresh {
                   ),
               ]),
               _liveSection(t),
-              _smartSection(t),
+              if (app.has('smartPlaylists')) _smartSection(t),
             ],
           ),
         );
@@ -426,84 +433,86 @@ class _RadioScreenState extends State<RadioScreen> with Refresh {
     );
 
     return _card(t, gap: 18, [
-      Column(
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        spacing: 8,
-        children: [
-          label(
-            'Discovery',
-            Text(_discLabels[_discovery], style: ts(13, 600, color: t.acTx)),
-          ),
-          Row(
-            spacing: 6,
-            children: [
-              for (var i = 0; i < _discLabels.length; i++)
-                Expanded(
-                  child: Tap(
-                    label: _discLabels[i],
-                    onTap: () => setState(() => _discovery = i),
-                    child: SizedBox(
-                      height: 36,
-                      child: Center(
-                        child: AnimatedContainer(
-                          duration: const Duration(milliseconds: 250),
-                          height: 8,
-                          decoration: BoxDecoration(
-                            color: i <= _discovery ? t.ac : t.s3,
-                            borderRadius: BorderRadius.circular(4),
+      if (app.has('radios')) ...[
+        Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          spacing: 8,
+          children: [
+            label(
+              'Discovery',
+              Text(_discLabels[_discovery], style: ts(13, 600, color: t.acTx)),
+            ),
+            Row(
+              spacing: 6,
+              children: [
+                for (var i = 0; i < _discLabels.length; i++)
+                  Expanded(
+                    child: Tap(
+                      label: _discLabels[i],
+                      onTap: () => setState(() => _discovery = i),
+                      child: SizedBox(
+                        height: 36,
+                        child: Center(
+                          child: AnimatedContainer(
+                            duration: const Duration(milliseconds: 250),
+                            height: 8,
+                            decoration: BoxDecoration(
+                              color: i <= _discovery ? t.ac : t.s3,
+                              borderRadius: BorderRadius.circular(4),
+                            ),
                           ),
                         ),
                       ),
                     ),
                   ),
-                ),
-            ],
-          ),
-        ],
-      ),
-      Column(
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        spacing: 8,
-        children: [
-          label('Energy'),
-          Row(
-            spacing: 6,
-            children: [
-              for (final e in _energies)
-                SegBtn(
-                  e,
-                  on: _energy == e,
-                  onTap: () => setState(() => _energy = e),
-                ),
-            ],
-          ),
-        ],
-      ),
-      Column(
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        spacing: 10,
-        children: [
-          label(
-            'Tempo',
-            Text(
-              '$_tempoLo – $_tempoHi BPM',
-              style: ts(
-                13,
-                600,
-                color: t.tx2,
-              ).copyWith(fontFeatures: const [FontFeature.tabularFigures()]),
+              ],
             ),
-          ),
-          _tempoSlider(t),
-          Row(
-            mainAxisAlignment: MainAxisAlignment.spaceBetween,
-            children: [
-              for (final l in const ['60', '140', '220 BPM'])
-                Text(l, style: ts(11, 400, color: t.tx3)),
-            ],
-          ),
-        ],
-      ),
+          ],
+        ),
+        Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          spacing: 8,
+          children: [
+            label('Energy'),
+            Row(
+              spacing: 6,
+              children: [
+                for (final e in _energies)
+                  SegBtn(
+                    e,
+                    on: _energy == e,
+                    onTap: () => setState(() => _energy = e),
+                  ),
+              ],
+            ),
+          ],
+        ),
+        Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          spacing: 10,
+          children: [
+            label(
+              'Tempo',
+              Text(
+                '$_tempoLo – $_tempoHi BPM',
+                style: ts(
+                  13,
+                  600,
+                  color: t.tx2,
+                ).copyWith(fontFeatures: const [FontFeature.tabularFigures()]),
+              ),
+            ),
+            _tempoSlider(t),
+            Row(
+              mainAxisAlignment: MainAxisAlignment.spaceBetween,
+              children: [
+                for (final l in const ['60', '140', '220 BPM'])
+                  Text(l, style: ts(11, 400, color: t.tx3)),
+              ],
+            ),
+          ],
+        ),
+      ],
       Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         spacing: 8,
@@ -528,13 +537,14 @@ class _RadioScreenState extends State<RadioScreen> with Refresh {
       ),
       // UNWIRED: "outside my library" previews and the wishlist have no
       // Subsonic counterpart; the switch only stores the preference.
-      SwitchRow(
-        'Include music outside my library',
-        sub: 'Plays 30 s previews you can add to your wishlist',
-        on: _outside,
-        padding: EdgeInsets.zero,
-        onTap: () => app.setFlag('radioOutside', !_outside),
-      ),
+      if (app.has('outside'))
+        SwitchRow(
+          'Include music outside my library',
+          sub: 'Plays 30 s previews you can add to your wishlist',
+          on: _outside,
+          padding: EdgeInsets.zero,
+          onTap: () => app.setFlag('radioOutside', !_outside),
+        ),
       Row(
         spacing: 8,
         children: [
@@ -1149,6 +1159,8 @@ class _SmartSheet extends StatefulWidget {
   State<_SmartSheet> createState() => _SmartSheetState();
 }
 
+// UNWIRED: nothing creates a smart playlist; the sheet opens only from the
+// smart playlists section, behind `app.has('smartPlaylists')`.
 class _SmartSheetState extends State<_SmartSheet> {
   final _name = TextEditingController();
   final _rules = {_smartRules.first};
