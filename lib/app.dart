@@ -674,7 +674,8 @@ class AppState extends ChangeNotifier with Offline {
       more = await server.continuation([
         for (final s in q.skip(max(0, q.length - 50))) s.id,
       ]);
-    } on SubsonicError {
+    } on Object {
+      // A malformed answer throws a TypeError, not a SubsonicError.
       return;
     }
     // The user played something else, or added to the end, meanwhile.

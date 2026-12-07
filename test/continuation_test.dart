@@ -215,6 +215,21 @@ void main() {
       expect(_ids(), ['a', 'b', 'c']);
       expect(find.byType(SnackBar), findsNothing);
     });
+
+    testWidgets('a malformed answer leaves the queue and shows no toast', (
+      tester,
+    ) async {
+      app.api = _server({
+        'undertone/getContinuation': _ok({
+          'songs': {'song': 'oops'},
+        }),
+      });
+      await _pump(tester, const SizedBox());
+      await _moveTo(tester, 2);
+      expect(_asks('getContinuation'), hasLength(1));
+      expect(_ids(), ['a', 'b', 'c']);
+      expect(find.byType(SnackBar), findsNothing);
+    });
   });
 
   group('why a track plays', () {
