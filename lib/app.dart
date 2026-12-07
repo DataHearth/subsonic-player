@@ -1,13 +1,16 @@
 import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
+import 'dart:math';
 
+import 'package:connectivity_plus/connectivity_plus.dart';
 import 'package:flutter/foundation.dart';
 import 'package:just_audio/just_audio.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 import 'cache.dart';
+import 'offline.dart';
 import 'subsonic.dart';
 import 'theme.dart';
 
@@ -54,7 +57,17 @@ void toast(String message, {String? action, VoidCallback? onAction}) {
 /// function, `// UNWIRED:` comments, and the sample data in `unwired.dart`.
 void unwired(String what) => toast('Not wired yet: $what');
 
-class AppState extends ChangeNotifier {
+/// Lets the hosts the user chose to trust present any certificate. Covers the
+/// API, the covers and the songs; a radio station is played by the platform
+/// and never passes through here, and a browser decides on its own.
+class _Trust extends HttpOverrides {
+  @override
+  HttpClient createHttpClient(SecurityContext? context) =>
+      super.createHttpClient(context)
+        ..badCertificateCallback = (_, host, _) => app.trusts(host);
+}
+
+class AppState extends ChangeNotifier with Offline {
   late final SharedPreferences prefs;
   static final _android =
       !kIsWeb && defaultTargetPlatform == TargetPlatform.android;
@@ -63,7 +76,15 @@ class AppState extends ChangeNotifier {
     audioPipeline: _android ? AudioPipeline(androidAudioEffects: [_eq]) : null,
   );
 
+  @override
   Subsonic? api;
+
+  /// Every saved server; [api] is the one in use.
+  List<Subsonic> servers = [];
+
+  /// On mobile data and nothing better.
+  @override
+  bool onCell = false;
 
   List<Song> queue = [];
   int index = 0;
@@ -85,18 +106,42 @@ class AppState extends ChangeNotifier {
   Future<void> init() async {
     prefs = await SharedPreferences.getInstance();
     await initCache();
-    final saved = prefs.getString('server');
-    if (saved != null) {
-      try {
-        api = Subsonic.fromJson(jsonDecode(saved) as Json);
-      } on Object {
-        await prefs.remove('server');
-      }
+    await initOffline();
+    if (!kIsWeb) HttpOverrides.global = _Trust();
+    try {
+      // 'server' is where the single server of earlier versions was kept.
+      final one = prefs.getString('server');
+      servers = [
+        for (final j in jsonDecode(
+          prefs.getString('servers') ?? (one == null ? '[]' : '[$one]'),
+        ) as List)
+          Subsonic.fromJson(j as Json),
+      ];
+    } on Object {
+      servers = [];
     }
+    if (servers.isNotEmpty) {
+      api =
+          servers[(prefs.getInt('activeServer') ?? 0).clamp(
+            0,
+            servers.length - 1,
+          )];
+    }
+    try {
+      final net = Connectivity();
+      _network(await net.checkConnectivity());
+      net.onConnectivityChanged.listen(_network, onError: (Object _) {});
+    } on Object {
+      // No way to tell on this platform: treated as Wi-Fi.
+    }
+    loadPacks();
+    if (flag('scanOnOpen')) api?.startScan().ignore();
     player.currentIndexStream.listen((i) {
-      if (i == null ||
-          live != null ||
-          i == index && _artFor == current?.coverArt) {
+      if (i == null || live != null) return;
+      if (i == index && _artFor == current?.coverArt) {
+        // The volume follows the track even when nothing else changed: an
+        // index left over from the previous queue can have reset it.
+        _applyGain();
         return;
       }
       index = i;
@@ -109,14 +154,33 @@ class AppState extends ChangeNotifier {
     player.errorStream.listen((e) => toast('Playback error: ${e.message}'));
   }
 
+  @override
   bool flag(String key, [bool fallback = false]) =>
       prefs.getBool('tg.$key') ?? fallback;
 
   void setFlag(String key, bool value) {
     prefs.setBool('tg.$key', value);
+    if (key == 'normalize') _applyGain();
     notifyListeners();
   }
 
+  void _network(List<ConnectivityResult> now) => onCell =
+      now.contains(ConnectivityResult.mobile) &&
+      !now.contains(ConnectivityResult.wifi) &&
+      !now.contains(ConnectivityResult.ethernet);
+
+  bool trusts(String host) =>
+      (prefs.getStringList('trustedHosts') ?? const []).contains(host);
+
+  void setTrust(String host, bool on) {
+    if (kIsWeb && on) toast('A browser decides this on its own');
+    final hosts = {...?prefs.getStringList('trustedHosts')};
+    on ? hosts.add(host) : hosts.remove(host);
+    prefs.setStringList('trustedHosts', [...hosts]);
+    notifyListeners();
+  }
+
+  @override
   String str(String key, String fallback) =>
       prefs.getString('s.$key') ?? fallback;
 
@@ -163,31 +227,60 @@ class AppState extends ChangeNotifier {
     String user,
     String secret, {
     bool legacy = false,
+    bool selfSigned = false,
   }) async {
     var base = url.trim();
     if (base.isEmpty) return 'Enter your server address.';
     if (!base.contains('://')) base = 'https://$base';
+    final host = Uri.tryParse(base)?.host ?? '';
+    final trusted = trusts(host);
+    if (selfSigned && !trusted) setTrust(host, true);
     final candidate = Subsonic.login(base, user, secret, legacy: legacy);
     try {
       await candidate.ping();
     } on SubsonicError catch (e) {
+      if (!trusted) setTrust(host, false);
       return e.message;
     }
-    api = candidate;
-    // ponytail: credentials (salted token, or the password in legacy mode) sit
-    // in shared_preferences; move to flutter_secure_storage (needs libsecret
-    // in the flake for Linux) before shipping.
-    await prefs.setString('server', jsonEncode(candidate.toJson()));
-    notifyListeners();
+    servers = [...servers.where((s) => s.id != candidate.id), candidate];
+    await _use(candidate);
     return null;
   }
 
+  Future<void> switchServer(Subsonic server) => _use(server);
+
+  /// Forgets the server in use and what was downloaded from it, then moves
+  /// to another saved server, or to the sign-in screen when none is left.
   Future<void> signOut() async {
+    removeAllDownloads();
+    servers = [...servers.where((s) => s != api)];
+    await _use(servers.firstOrNull);
+  }
+
+  /// Makes [server] the one in use. Every tab starts over: what they show
+  /// belongs to the previous server.
+  Future<void> _use(Subsonic? server) async {
     await player.stop();
     queue = [];
     live = null;
-    api = null;
+    api = server;
+    for (var i = 0; i < tabNavs.length; i++) {
+      tabNavs[i] = GlobalKey<NavigatorState>();
+    }
+    tab.value = 0;
+    // ponytail: credentials (salted token, or the password in legacy mode) sit
+    // in shared_preferences; move to flutter_secure_storage (needs libsecret
+    // in the flake for Linux) before shipping.
+    await prefs.setString(
+      'servers',
+      jsonEncode([for (final s in servers) s.toJson()]),
+    );
+    await prefs.setInt(
+      'activeServer',
+      server == null ? 0 : max(0, servers.indexOf(server)),
+    );
     await prefs.remove('server');
+    loadPacks();
     notifyListeners();
   }
 
@@ -206,26 +299,34 @@ class AppState extends ChangeNotifier {
     return [for (final i in order.sublist(at + 1)) queue[i]];
   }
 
-  AudioSource _source(Song s) {
-    // UNWIRED: one quality for every network. Telling Wi-Fi from mobile data
-    // needs a connectivity plugin; `quality.cell` is stored but never read.
-    final q = str('quality.wifi', 'Original').split(' ');
+  /// The streaming quality for the network the device is on, as the
+  /// settings label it: "Original", "Opus 192"…
+  String get _quality => onCell
+      ? str('quality.cell', 'Opus 192')
+      : str('quality.wifi', 'Original');
+
+  @override
+  Uri streamUri(Song s, String quality) {
+    final q = quality.split(' ');
     final original = q.length < 2;
-    final uri = Uri.parse(
+    return Uri.parse(
       api!.streamUrl(
         s.id,
         format: original ? null : q[0].toLowerCase(),
         maxBitRate: original ? null : int.tryParse(q[1]),
       ),
     );
+  }
+
+  AudioSource _source(Song s) {
+    final uri = streamUri(s, _quality);
     if (kIsWeb) return AudioSource.uri(uri);
     return _CachedSource(uri, _audioFile(s), s.contentType ?? 'audio/mpeg');
   }
 
-  File _audioFile(Song s) => cacheFile(
-    'audio',
-    '${api!.base} ${s.id} ${str('quality.wifi', 'Original')}',
-  );
+  /// Where [s] plays from: its download, or else the cache.
+  File _audioFile(Song s) =>
+      offlineFile(s) ?? cacheFile('audio', '${api!.base} ${s.id} $_quality');
 
   static const _mb = 1024 * 1024;
   static const cacheLimits = {
@@ -288,6 +389,7 @@ class AppState extends ChangeNotifier {
         initialIndex: this.index,
         initialPosition: Duration.zero,
       );
+      _applyGain();
       unawaited(_prefetch());
     } on Exception catch (e) {
       unawaited(player.pause());
@@ -299,6 +401,7 @@ class AppState extends ChangeNotifier {
     live = station;
     _liveSet = among ?? [station];
     artColor = null;
+    _applyGain();
     notifyListeners();
     unawaited(player.play());
     try {
@@ -309,6 +412,42 @@ class AppState extends ChangeNotifier {
       unawaited(player.pause());
       toast('Can’t play ${station.name}: $e');
     }
+  }
+
+  /// Plays music close to [id] (a song, album or artist id), [first] leading.
+  Future<void> startRadio(
+    String id,
+    String title, {
+    Song? first,
+    String? genre,
+  }) async {
+    // Similar songs come from a last.fm-style agent that many servers lack;
+    // without one they answer with nothing, or with an error.
+    var songs = <Song>[];
+    try {
+      songs = await api!.similarSongs(id);
+    } on SubsonicError {
+      // The genre below stands in.
+    }
+    if (songs.isEmpty && genre != null && genre.isNotEmpty) {
+      songs = await api!.randomSongs(genre: genre);
+    }
+    songs = [?first, ...songs.where((s) => s.id != first?.id)];
+    if (songs.length <= (first == null ? 0 : 1)) {
+      toast('Nothing close to $title on this server');
+    } else {
+      await play(songs, from: '$title radio');
+    }
+  }
+
+  // ponytail: turns loud tracks down, never quiet ones up: the player's
+  // volume stops at 1. A real pre-amp needs an audio effect per platform
+  // (AndroidLoudnessEnhancer on Android).
+  void _applyGain() {
+    final gain = flag('normalize', true) && live == null ? current?.gain : null;
+    player.setVolume(
+      gain == null ? 1 : pow(10, gain / 20).clamp(0.0, 1.0).toDouble(),
+    );
   }
 
   void toggle() => player.playing ? player.pause() : player.play();
@@ -422,6 +561,7 @@ class AppState extends ChangeNotifier {
 
   void _trackChanged() {
     notifyListeners();
+    _applyGain();
     final song = current;
     if (song == null) return;
     unawaited(_prefetch());
@@ -451,11 +591,12 @@ class AppState extends ChangeNotifier {
 
   void _maybeScrobble(Duration position) {
     final song = current;
-    if (song == null || live != null || !flag('scrobble')) return;
+    if (song == null || live != null) return;
     if (_scrobbled == song.id || song.duration == 0) return;
     if (position.inSeconds * 2 >= song.duration) {
       _scrobbled = song.id;
-      api?.scrobble(song.id).ignore();
+      recordPlay(song);
+      if (flag('scrobble')) api?.scrobble(song.id).ignore();
     }
   }
 }
@@ -464,6 +605,11 @@ String clock(Duration d) =>
     '${d.inMinutes}:${(d.inSeconds % 60).toString().padLeft(2, '0')}';
 
 String clockS(int seconds) => clock(Duration(seconds: seconds));
+
+/// "412 MB", "1.2 GB".
+String bytesLabel(int bytes) => bytes >= 1 << 30
+    ? '${(bytes / (1 << 30)).toStringAsFixed(1)} GB'
+    : '${(bytes / (1 << 20)).round()} MB';
 
 /// "9 tracks · 50 min", the canvas' album and playlist meta line.
 String tracksMeta(int count, int seconds) {

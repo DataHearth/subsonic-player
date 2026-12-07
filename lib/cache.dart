@@ -119,10 +119,12 @@ final _downloads = <String, Download>{};
 Download download(Uri url, File file) =>
     _downloads[file.path] ??= Download._(url, file);
 
-/// Stops the downloads into any file but [paths].
+/// Stops the downloads into any cache file but [paths]; those into other
+/// folders (the offline downloads) go on.
 void keepDownloads(Set<String> paths) {
+  final cache = cacheDir('audio').path;
   _downloads.removeWhere((path, d) {
-    if (paths.contains(path)) return false;
+    if (paths.contains(path) || !path.startsWith(cache)) return false;
     d._cancelled = true;
     return true;
   });

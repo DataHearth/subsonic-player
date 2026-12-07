@@ -1,6 +1,7 @@
 import 'package:material_ui/material_ui.dart';
 
 import 'app.dart';
+import 'offline.dart';
 import 'sheets.dart';
 import 'subsonic.dart';
 import 'theme.dart';
@@ -62,6 +63,25 @@ class ActionCircle extends StatelessWidget {
   }
 }
 
+/// The canvas' download toggle of an album or playlist header.
+class DownloadTap extends StatelessWidget {
+  const DownloadTap(this.pack, {super.key, required this.color});
+  final Pack pack;
+  final Color color;
+
+  @override
+  Widget build(BuildContext context) {
+    final on = app.isDownloaded(pack.key);
+    final what = pack.kind.toLowerCase();
+    return IconTap(
+      on ? Icons.download_for_offline_rounded : Icons.arrow_circle_down_rounded,
+      label: on ? 'Remove download' : 'Download $what',
+      color: on ? UT.of(context).acTx : color,
+      onTap: () => app.toggleDownload(pack),
+    );
+  }
+}
+
 class AlbumScreen extends StatefulWidget {
   const AlbumScreen(this.id, {super.key});
   final String id;
@@ -71,7 +91,18 @@ class AlbumScreen extends StatefulWidget {
 }
 
 class _AlbumScreenState extends State<AlbumScreen> {
-  late final Future<Album> _album = app.api!.album(widget.id);
+  late final Future<Album> _album = _load();
+
+  /// From the server, or from its download when the server is out of reach.
+  Future<Album> _load() async {
+    try {
+      return await app.api!.album(widget.id);
+    } on SubsonicError {
+      final kept = app.pack('album:${widget.id}');
+      if (kept == null) rethrow;
+      return Album.fromJson(kept.data);
+    }
+  }
 
   @override
   Widget build(BuildContext context) =>
@@ -221,12 +252,7 @@ class _AlbumBodyState extends State<_AlbumBody> {
                             color: tint.ink,
                             onTap: () => app.toggleStarAlbum(album),
                           ),
-                          IconTap(
-                            Icons.arrow_circle_down_rounded,
-                            label: 'Download album',
-                            color: tint.ink,
-                            onTap: () => unwired('Download album'),
-                          ),
+                          DownloadTap(Pack.album(album), color: tint.ink),
                         ],
                       ),
                     ),

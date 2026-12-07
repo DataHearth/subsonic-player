@@ -2,6 +2,7 @@ import 'package:material_ui/material_ui.dart';
 
 import 'album.dart';
 import 'app.dart';
+import 'offline.dart';
 import 'playlist.dart';
 import 'settings.dart';
 import 'sheets.dart';
@@ -24,6 +25,7 @@ class _Item {
     this.radio = false,
     this.played,
     this.created,
+    this.dlKey,
   });
   final int i;
   final _Kind kind;
@@ -32,7 +34,14 @@ class _Item {
   final String? artId;
   final bool pinned, liked, radio;
   final DateTime? played, created;
+
+  /// Key of the [Pack] this item is downloaded as, for those that can be.
+  final String? dlKey;
+  bool get downloaded => dlKey != null && app.isDownloaded(dlKey!);
 }
+
+DateTime? _latest(DateTime? a, DateTime? b) =>
+    a == null || (b != null && b.isAfter(a)) ? b : a;
 
 const _chips = [
   'All',
@@ -65,14 +74,47 @@ class _LibraryScreenState extends State<LibraryScreen> {
   bool _searchOpen = false;
   String _query = '';
 
+  Future<void> _openPlaylist(Widget screen) async {
+    final deleted = await push<bool>(context, screen);
+    if (deleted == true && mounted) setState(() => _items = _load());
+  }
+
+  /// What is on the device, for when the server is out of reach.
+  List<_Item> _offline() => [
+    for (final (i, p) in app.packs.indexed)
+      _Item(
+        i,
+        p.kind == 'Album' ? _Kind.album : _Kind.playlist,
+        p.title,
+        '${p.kind} · downloaded',
+        switch (p.key.split(':')) {
+          ['album', final id] => () => push(context, AlbumScreen(id)),
+          ['playlist', final id] => () => _openPlaylist(
+            PlaylistScreen.server(id),
+          ),
+          ['liked'] => () => push(context, const PlaylistScreen.liked()),
+          _ => () => app.play(p.songs, from: p.title),
+        },
+        artId: p.coverArt,
+        liked: p.key == 'liked',
+        dlKey: p.key,
+      ),
+  ];
+
   Future<List<_Item>> _load() async {
     final api = app.api!;
-    final r = await Future.wait([
-      api.playlists(),
-      api.albums('alphabeticalByName', size: 500),
-      api.artists(),
-      api.stations().catchError((Object _) => <Station>[]),
-    ]);
+    final List<List<Object>> r;
+    try {
+      r = await Future.wait<List<Object>>([
+        api.playlists(),
+        api.albums('alphabeticalByName', size: 500),
+        api.artists(),
+        api.stations().catchError((Object _) => <Station>[]),
+      ]);
+    } on SubsonicError {
+      if (app.packs.isEmpty) rethrow;
+      return _offline();
+    }
     final playlists = r[0] as List<Playlist>;
     final albums = r[1] as List<Album>;
     final artists = r[2] as List<Artist>;
@@ -87,6 +129,7 @@ class _LibraryScreenState extends State<LibraryScreen> {
         () => push(context, const PlaylistScreen.liked()),
         pinned: true,
         liked: true,
+        dlKey: 'liked',
       ),
       for (final p in playlists)
         _Item(
@@ -94,8 +137,9 @@ class _LibraryScreenState extends State<LibraryScreen> {
           _Kind.playlist,
           p.name,
           'Playlist · ${p.songCount} ${p.songCount == 1 ? 'song' : 'songs'}',
-          () => push(context, PlaylistScreen.server(p.id)),
+          () => _openPlaylist(PlaylistScreen.server(p.id)),
           artId: p.coverArt,
+          dlKey: 'playlist:${p.id}',
         ),
       for (final s in stations)
         _Item(
@@ -114,8 +158,9 @@ class _LibraryScreenState extends State<LibraryScreen> {
           'Album · ${a.artist}',
           () => push(context, AlbumScreen(a.id)),
           artId: a.coverArt,
-          played: a.played,
+          played: _latest(a.played, app.playedAt(a.id)),
           created: a.created,
+          dlKey: 'album:${a.id}',
         ),
       for (final a in artists)
         _Item(
@@ -125,6 +170,7 @@ class _LibraryScreenState extends State<LibraryScreen> {
           'Artist',
           () => push(context, ArtistScreen(a.id)),
           artId: a.coverArt,
+          played: app.playedAt(a.id),
         ),
     ];
   }
@@ -145,9 +191,7 @@ class _LibraryScreenState extends State<LibraryScreen> {
               2 => it.kind == _Kind.radio,
               3 => it.kind == _Kind.album,
               4 => it.kind == _Kind.artist,
-              // UNWIRED: Downloaded needs offline storage; nothing is ever
-              // downloaded, so this filter is always empty.
-              _ => false,
+              _ => it.downloaded,
             } &&
             (q.isEmpty || '${it.title} ${it.sub}'.toLowerCase().contains(q)))
           it,
@@ -159,9 +203,9 @@ class _LibraryScreenState extends State<LibraryScreen> {
         : b == null
         ? -1
         : b.compareTo(a);
-    // UNWIRED: "Recently played" only orders albums (Subsonic keeps no play
-    // history for playlists, artists or stations); everything else keeps the
-    // server order after them.
+    // UNWIRED: "Recently played" orders albums (the server's date and this
+    // device's history) and artists (this device's history); playlists and
+    // stations have no play date anywhere and keep the server order after.
     list.sort((a, b) {
       final c = switch (_sort) {
         0 => later(a.played, b.played),
@@ -181,6 +225,14 @@ class _LibraryScreenState extends State<LibraryScreen> {
   @override
   Widget build(BuildContext context) {
     final t = UT.of(context);
+    // Listens to the app: the downloads change under the list.
+    return ListenableBuilder(
+      listenable: app,
+      builder: (context, _) => _scroll(t),
+    );
+  }
+
+  Widget _scroll(UT t) {
     return CustomScrollView(
       slivers: [
         SliverToBoxAdapter(child: _header(t)),
@@ -457,8 +509,6 @@ class _Tile extends StatelessWidget {
       borderRadius: BorderRadius.circular(radius),
       child: art,
     );
-    // UNWIRED: the canvas marks downloaded items with a badge; there is no
-    // offline storage, so none is shown.
     if (grid) {
       return Tap(
         onTap: it.onTap,
@@ -467,7 +517,13 @@ class _Tile extends StatelessWidget {
           children: [
             AspectRatio(aspectRatio: 1, child: cover),
             const SizedBox(height: 6),
-            TwoLine(it.title, it.sub, size: 14, gap: 6),
+            TwoLine(
+              it.title,
+              it.sub,
+              size: 14,
+              gap: 6,
+              downloaded: it.downloaded,
+            ),
           ],
         ),
       );
@@ -479,6 +535,7 @@ class _Tile extends StatelessWidget {
       title: it.title,
       sub: it.sub,
       labelGap: 4,
+      downloaded: it.downloaded,
     );
   }
 }

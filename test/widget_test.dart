@@ -1,8 +1,10 @@
+import 'dart:convert';
 import 'dart:io';
 import 'dart:math';
 
 import 'package:flutter_test/flutter_test.dart';
 import 'package:subsonic_player/cache.dart';
+import 'package:subsonic_player/offline.dart';
 import 'package:subsonic_player/subsonic.dart';
 
 void main() {
@@ -49,6 +51,31 @@ void main() {
       Song.fromJson({'id': 1, 'suffix': 'mp3', 'bitRate': 320}).format,
       'MP3 320',
     );
+  });
+
+  test('a downloaded album opens again from what was stored', () {
+    final album = Album.fromJson({
+      'id': 'al-1',
+      'name': 'Keeper',
+      'coverArt': 'c1',
+      'song': [
+        {
+          'id': 's1',
+          'title': 'One',
+          'replayGain': {'trackGain': -3.5, 'albumGain': -6},
+        },
+        {'id': 's2', 'title': 'Two'},
+      ],
+    });
+    final kept = Pack.fromJson(
+      jsonDecode(jsonEncode(Pack.album(album).toJson())) as Json,
+    );
+    expect(kept.key, 'album:al-1');
+    expect(kept.coverArt, 'c1');
+    expect([for (final s in kept.songs) s.id], ['s1', 's2']);
+    expect(Album.fromJson(kept.data).songs.first.gain, -6);
+    expect(kept.songs.last.gain, isNull);
+    expect(Pack.song(album.songs.last).songs.single.title, 'Two');
   });
 
   test('the cache drops its oldest files beyond the cap', () async {

@@ -1,8 +1,10 @@
+import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 
 import 'album.dart';
 import 'app.dart';
 import 'jam.dart';
+import 'offline.dart';
 import 'subsonic.dart';
 import 'theme.dart';
 import 'unwired.dart';
@@ -916,78 +918,108 @@ String _clock(int seconds) {
   return '${seconds ~/ 60}:${s.toString().padLeft(2, '0')}';
 }
 
-Future<void> showInfoSheet(BuildContext context, Song song) => showUtSheet(
-  context,
-  title: null,
-  builder: (context) {
-    final t = UT.of(context);
-    final rows = <(String, String)>[
-      if (song.album.isNotEmpty)
-        (
-          'Album',
-          song.year == null ? song.album : '${song.album} (${song.year})',
-        ),
-      if (song.genre != null && song.genre!.isNotEmpty) ('Genre', song.genre!),
-      if (song.format.isNotEmpty)
-        (
-          'Format',
-          song.bitRate != null && !song.format.endsWith('${song.bitRate}')
-              ? '${song.format} · ${song.bitRate} kbps'
-              : song.format,
-        ),
-      if (song.duration > 0) ('Length', _clock(song.duration)),
-      if ((song.bpm ?? 0) > 0) ('Tempo', '${song.bpm} BPM'),
-    ];
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.stretch,
-      children: [
-        _Header(artId: song.coverArt, title: song.title, sub: song.artist),
-        const SizedBox(height: 4),
-        for (final (label, value) in rows)
-          Container(
-            constraints: const BoxConstraints(minHeight: 40),
-            padding: const EdgeInsets.symmetric(vertical: 6),
-            decoration: BoxDecoration(
-              border: Border(bottom: BorderSide(color: t.line)),
-            ),
-            child: Row(
-              crossAxisAlignment: CrossAxisAlignment.baseline,
-              textBaseline: TextBaseline.alphabetic,
-              children: [
-                SizedBox(
-                  width: 104,
-                  child: Text(label, style: ts(13, 400, color: t.tx3)),
-                ),
-                const SizedBox(width: 16),
-                Expanded(
-                  child: Text(
-                    value,
-                    style: ts(14, 400, color: t.tx, height: 1.4).copyWith(
-                      fontFeatures: const [FontFeature.tabularFigures()],
-                    ),
-                  ),
-                ),
-              ],
-            ),
-          ),
-      ],
-    );
-  },
-);
-
 /// Exactly one of [song] and [album] is given.
-Future<void> showMoreSheet(BuildContext context, {Song? song, Album? album}) =>
+Future<void> showInfoSheet(BuildContext context, {Song? song, Album? album}) =>
     showUtSheet(
       context,
       title: null,
-      builder: (_) => _MoreBody(caller: context, song: song, album: album),
+      builder: (context) {
+        final t = UT.of(context);
+        final genre = song?.genre ?? album?.genre ?? '';
+        final albumFormat = album?.songs.firstOrNull?.format ?? '';
+        final rows = <(String, String)>[
+          if (album != null) ...[
+            ('Artist', album.artist),
+            if (album.year != null) ('Year', '${album.year}'),
+            ('Length', tracksMeta(album.songCount, album.duration)),
+            if (albumFormat.isNotEmpty) ('Format', albumFormat),
+          ],
+          if (song != null && song.album.isNotEmpty)
+            (
+              'Album',
+              song.year == null ? song.album : '${song.album} (${song.year})',
+            ),
+          if (genre.isNotEmpty) ('Genre', genre),
+          if (song != null && song.format.isNotEmpty)
+            (
+              'Format',
+              song.bitRate != null && !song.format.endsWith('${song.bitRate}')
+                  ? '${song.format} · ${song.bitRate} kbps'
+                  : song.format,
+            ),
+          if (song != null && song.duration > 0)
+            ('Length', _clock(song.duration)),
+          if ((song?.bpm ?? 0) > 0) ('Tempo', '${song!.bpm} BPM'),
+          (
+            'Downloaded',
+            (song != null
+                    ? app.offlineFile(song) != null
+                    : app.isDownloaded('album:${album!.id}'))
+                ? 'Yes'
+                : 'No',
+          ),
+        ];
+        return Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            _Header(
+              artId: song?.coverArt ?? album!.coverArt,
+              title: song?.title ?? album!.name,
+              sub: song?.artist ?? 'Album · ${album!.artist}',
+            ),
+            const SizedBox(height: 4),
+            for (final (label, value) in rows)
+              Container(
+                constraints: const BoxConstraints(minHeight: 40),
+                padding: const EdgeInsets.symmetric(vertical: 6),
+                decoration: BoxDecoration(
+                  border: Border(bottom: BorderSide(color: t.line)),
+                ),
+                child: Row(
+                  crossAxisAlignment: CrossAxisAlignment.baseline,
+                  textBaseline: TextBaseline.alphabetic,
+                  children: [
+                    SizedBox(
+                      width: 104,
+                      child: Text(label, style: ts(13, 400, color: t.tx3)),
+                    ),
+                    const SizedBox(width: 16),
+                    Expanded(
+                      child: Text(
+                        value,
+                        style: ts(14, 400, color: t.tx, height: 1.4).copyWith(
+                          fontFeatures: const [FontFeature.tabularFigures()],
+                        ),
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+          ],
+        );
+      },
     );
 
+/// Exactly one of [song], [album] and [playlist] is given. Deleting the
+/// playlist pops the screen that asked, with `true`.
+Future<void> showMoreSheet(
+  BuildContext context, {
+  Song? song,
+  Album? album,
+  Pack? playlist,
+}) => showUtSheet(
+  context,
+  title: null,
+  builder: (_) =>
+      _MoreBody(caller: context, song: song, album: album, playlist: playlist),
+);
+
 class _MoreBody extends StatefulWidget {
-  const _MoreBody({required this.caller, this.song, this.album});
+  const _MoreBody({required this.caller, this.song, this.album, this.playlist});
   final BuildContext caller;
   final Song? song;
   final Album? album;
+  final Pack? playlist;
 
   @override
   State<_MoreBody> createState() => _MoreBodyState();
@@ -996,12 +1028,21 @@ class _MoreBody extends StatefulWidget {
 class _MoreBodyState extends State<_MoreBody> {
   Future<List<Playlist>>? _playlists;
 
-  Future<List<Song>> _songs() async {
-    final a = widget.album;
-    if (a == null) return [widget.song!];
-    if (a.songs.isNotEmpty) return a.songs;
-    return (await app.api!.album(a.id)).songs;
+  /// The album with its songs: one taken from a list comes without them.
+  Future<Album> _album() async {
+    final a = widget.album!;
+    return a.songs.isNotEmpty ? a : app.api!.album(a.id);
   }
+
+  Future<List<Song>> _songs() async =>
+      widget.playlist?.songs ??
+      (widget.song != null ? [widget.song!] : (await _album()).songs);
+
+  Future<Pack> _pack() async =>
+      widget.playlist ??
+      (widget.song != null
+          ? Pack.song(widget.song!)
+          : Pack.album(await _album()));
 
   Future<void> _run(Future<void> Function() job) async {
     Navigator.pop(context);
@@ -1027,7 +1068,15 @@ class _MoreBodyState extends State<_MoreBody> {
   List<(IconData, String, VoidCallback)> _actions() {
     final song = widget.song;
     final album = widget.album;
+    final pl = widget.playlist;
     final artistId = song?.artistId ?? album?.artistId;
+    // Only a playlist kept on the server has an id to share or delete.
+    final plId = pl != null && pl.key.startsWith('playlist:')
+        ? pl.key.substring('playlist:'.length)
+        : null;
+    final shareId = song?.id ?? album?.id ?? plId;
+    final dlKey =
+        pl?.key ?? (song != null ? 'song:${song.id}' : 'album:${album!.id}');
     return [
       (
         Icons.playlist_play_rounded,
@@ -1049,27 +1098,26 @@ class _MoreBodyState extends State<_MoreBody> {
           toast('Added to queue');
         }),
       ),
-      (
-        song != null
-            ? (song.starred
-                  ? Icons.favorite_rounded
-                  : Icons.favorite_border_rounded)
-            : (album!.starred
-                  ? Icons.favorite_rounded
-                  : Icons.favorite_border_rounded),
-        (song?.starred ?? album!.starred)
-            ? 'Remove from liked'
-            : 'Add to liked',
-        () => _run(
-          () =>
-              song != null ? app.toggleStar(song) : app.toggleStarAlbum(album!),
+      if (pl == null) ...[
+        (
+          (song?.starred ?? album!.starred)
+              ? Icons.favorite_rounded
+              : Icons.favorite_border_rounded,
+          (song?.starred ?? album!.starred)
+              ? 'Remove from liked'
+              : 'Add to liked',
+          () => _run(
+            () => song != null
+                ? app.toggleStar(song)
+                : app.toggleStarAlbum(album!),
+          ),
         ),
-      ),
-      (
-        Icons.playlist_add_rounded,
-        'Add to playlist',
-        () => setState(() => _playlists = app.api!.playlists()),
-      ),
+        (
+          Icons.playlist_add_rounded,
+          'Add to playlist',
+          () => setState(() => _playlists = app.api!.playlists()),
+        ),
+      ],
       if (song?.albumId != null)
         (
           Icons.album_rounded,
@@ -1082,34 +1130,63 @@ class _MoreBodyState extends State<_MoreBody> {
           'Go to artist',
           () => _open(ArtistScreen(artistId)),
         ),
-      (
-        Icons.sensors_rounded,
-        'Start radio from this ${song != null ? 'song' : 'album'}',
-        () => _run(() async => unwired('starting a radio from here')),
-      ),
+      if (pl == null)
+        (
+          Icons.sensors_rounded,
+          'Start radio from this ${song != null ? 'song' : 'album'}',
+          () => _run(
+            () => app.startRadio(
+              song?.id ?? album!.id,
+              song?.title ?? album!.name,
+              first: song,
+              genre: song?.genre ?? album?.genre,
+            ),
+          ),
+        ),
       (
         Icons.download_rounded,
-        'Download',
-        () => _run(() async => unwired('downloads')),
+        app.isDownloaded(dlKey) ? 'Remove download' : 'Download',
+        () => _run(() async => app.toggleDownload(await _pack())),
       ),
-      (
-        Icons.share_rounded,
-        'Share',
-        () => _run(() async => unwired('sharing')),
-      ),
-      (
-        Icons.info_outline_rounded,
-        song != null ? 'Track info' : 'Album info',
-        () {
-          final caller = widget.caller;
-          Navigator.pop(context);
-          if (song != null && caller.mounted) {
-            showInfoSheet(caller, song);
-          } else {
-            unwired('album info');
-          }
-        },
-      ),
+      if (shareId != null)
+        (
+          Icons.share_rounded,
+          'Share',
+          () => _run(() async {
+            final url = await app.api!.share(shareId);
+            await Clipboard.setData(ClipboardData(text: url));
+            toast('Link copied');
+          }),
+        ),
+      if (pl == null)
+        (
+          Icons.info_outline_rounded,
+          song != null ? 'Track info' : 'Album info',
+          () async {
+            final caller = widget.caller;
+            Navigator.pop(context);
+            try {
+              final full = song == null ? await _album() : null;
+              if (caller.mounted) {
+                showInfoSheet(caller, song: song, album: full);
+              }
+            } on SubsonicError catch (e) {
+              toast(e.message);
+            }
+          },
+        ),
+      if (plId != null)
+        (
+          Icons.delete_outline_rounded,
+          'Delete playlist',
+          () => _run(() async {
+            final caller = widget.caller;
+            await app.api!.deletePlaylist(plId);
+            app.removeDownload(pl!.key);
+            toast('Playlist deleted');
+            if (caller.mounted) Navigator.of(caller).pop(true);
+          }),
+        ),
     ];
   }
 
@@ -1118,15 +1195,18 @@ class _MoreBodyState extends State<_MoreBody> {
     final t = UT.of(context);
     final song = widget.song;
     final album = widget.album;
+    final pl = widget.playlist;
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
         _Header(
-          artId: song?.coverArt ?? album?.coverArt,
-          title: song?.title ?? album!.name,
+          artId: song?.coverArt ?? album?.coverArt ?? pl?.coverArt,
+          title: song?.title ?? album?.name ?? pl!.title,
           sub: song != null
               ? [song.artist, song.album].where((s) => s.isNotEmpty).join(' · ')
-              : 'Album · ${album!.artist}',
+              : album != null
+              ? 'Album · ${album.artist}'
+              : 'Playlist · ${pl!.songs.length} ${pl.songs.length == 1 ? 'song' : 'songs'}',
         ),
         const SizedBox(height: 4),
         if (_playlists case final future?)

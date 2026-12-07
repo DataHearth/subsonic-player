@@ -46,6 +46,7 @@ class _OnboardingScreenState extends State<OnboardingScreen> {
       _user.text,
       _secret.text,
       legacy: _legacy,
+      selfSigned: _selfSigned,
     );
     if (mounted) {
       setState(() {
@@ -179,13 +180,8 @@ class _OnboardingScreenState extends State<OnboardingScreen> {
                                 horizontal: 16,
                                 vertical: 8,
                               ),
-                              // UNWIRED: needs a certificate override on the
-                              // HTTP client and on the audio player; the web
-                              // build can never do it.
-                              onTap: () {
-                                setState(() => _selfSigned = !_selfSigned);
-                                unwired('self-signed certificates');
-                              },
+                              onTap: () =>
+                                  setState(() => _selfSigned = !_selfSigned),
                             ),
                           ],
                         ),
@@ -231,8 +227,6 @@ class _OnboardingScreenState extends State<OnboardingScreen> {
                     ),
                     const SizedBox(height: 12),
                     Text(
-                      // UNWIRED: one server at a time; "add more servers" is
-                      // the canvas' wording, Settings has no multi-server yet.
                       'Works with Navidrome, Gonic, Airsonic-Advanced, LMS and any OpenSubsonic server. Add more servers later in Settings.',
                       textAlign: TextAlign.center,
                       style: ts(13, 400, height: 1.45, color: t.tx3),

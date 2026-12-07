@@ -1,27 +1,30 @@
 import 'package:material_ui/material_ui.dart';
 
 import 'app.dart';
+import 'offline.dart';
 import 'sheets.dart';
+import 'subsonic.dart';
 import 'theme.dart';
 import 'widgets.dart';
 
 const _appVersion = '0.1.0';
 
-// UNWIRED: sample storage figures; real ones need an offline download store.
-const _sampleStorage = (
-  music: '12.4 GB',
-  other: '84.2 GB',
-  free: '31.4 GB',
-  musicPct: 9.7,
-  otherPct: 65.8,
-);
-
-// UNWIRED: sample downloads list; nothing is downloaded yet.
-const _sampleDownloads = [
-  ('Liked songs', 'Playlist · 8.2 GB'),
-  ('Deep focus', 'Smart playlist · 3.1 GB'),
-  ('Sample album', 'Album · 412 MB'),
+const _months = [
+  'January',
+  'February',
+  'March',
+  'April',
+  'May',
+  'June',
+  'July',
+  'August',
+  'September',
+  'October',
+  'November',
+  'December',
 ];
+
+String _host(Subsonic s) => Uri.tryParse(s.base)?.host ?? s.base;
 
 const _qualities = [
   ('Original', 'Untouched file, lossless when the source is'),
@@ -60,18 +63,23 @@ class SettingsScreen extends StatelessWidget {
       children: (context) => [
         if (api != null)
           _Group('Servers', [
-            _NavRow(
-              'Active server',
-              value: 'Active',
-              sub: Uri.tryParse(api.base)?.host ?? api.base,
-              server: true,
-              onTap: () => push(context, const _SubScreen('server')),
-            ),
-            // UNWIRED: the app holds a single server; multi-server needs a store.
+            for (final s in app.servers)
+              _NavRow(
+                _host(s),
+                value: s == api ? 'Active' : null,
+                sub: s.user.isEmpty ? 'API key' : s.user,
+                server: true,
+                onTap: s == api
+                    ? () => push(context, const _SubScreen('server'))
+                    : () {
+                        app.switchServer(s);
+                        toast('Now on ${_host(s)}');
+                      },
+              ),
             _NavRow(
               'Add a server',
               sub: 'Navidrome, Gonic, Airsonic, LMS…',
-              onTap: () => push(context, const _SubScreen('addServer')),
+              onTap: () => push(context, const _AddServer()),
             ),
           ]),
         _Group('Profiles', [
@@ -86,8 +94,8 @@ class SettingsScreen extends StatelessWidget {
           ),
           _Toggle('Colours from artwork', 'dynamic', fallback: true),
         ]),
-        // UNWIRED: gapless and normalisation are stored but the player ignores
-        // them; equalizer and sleep timer values are placeholders.
+        // UNWIRED: the gapless switch is stored and nothing reads it; the
+        // player has no other way to play a queue than gapless.
         _Group('Playback', [
           _Toggle('Gapless playback', 'gapless', fallback: true),
           _Toggle(
@@ -103,7 +111,7 @@ class SettingsScreen extends StatelessWidget {
           ),
           _NavRow(
             'Sleep timer',
-            value: 'Off',
+            value: app.sleepLabel,
             onTap: () => showSleepSheet(context),
           ),
         ]),
@@ -113,7 +121,6 @@ class SettingsScreen extends StatelessWidget {
             value: app.str('quality.wifi', 'Original'),
             onTap: () => push(context, const _SubScreen('q-wifi')),
           ),
-          // UNWIRED: mobile-data and download qualities are stored, not read.
           _NavRow(
             'Streaming on mobile data',
             value: app.str('quality.cell', 'Opus 192'),
@@ -125,7 +132,6 @@ class SettingsScreen extends StatelessWidget {
             onTap: () => push(context, const _SubScreen('q-dl')),
           ),
         ]),
-        // UNWIRED: offline downloads do not exist yet; only the cache row is real.
         _Group('Offline', [
           _NavRow(
             'Cache',
@@ -134,7 +140,7 @@ class SettingsScreen extends StatelessWidget {
           ),
           _NavRow(
             'Downloaded music',
-            value: _sampleStorage.music,
+            value: bytesLabel(app.downloadedBytes),
             onTap: () => push(context, const _SubScreen('downloads')),
           ),
           _Toggle('Download on mobile data', 'cellDl'),
@@ -199,6 +205,8 @@ class _SubScreen extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final api = app.api;
+    final host = api == null ? '' : _host(api);
+    final since = app.playsSince;
     return switch (id) {
       'server' => _Page(
         title: 'Server',
@@ -207,47 +215,29 @@ class _SubScreen extends StatelessWidget {
             _Info('Address', api?.base ?? ''),
             _Info('Username', api?.user ?? ''),
           ]),
-          // UNWIRED: stored only; nothing rescans or changes TLS handling.
           _Group(null, [
-            _Toggle(
-              'Scan the library when the app opens',
-              'scanOnOpen',
-              fallback: true,
+            _Toggle('Scan the library when the app opens', 'scanOnOpen'),
+            SwitchRow(
+              'Trust a self-signed certificate',
+              on: app.trusts(host),
+              onTap: () => app.setTrust(host, !app.trusts(host)),
             ),
-            _Toggle('Trust a self-signed certificate', 'selfSigned'),
           ]),
           _Actions([
-            // UNWIRED: no ping call wired here.
-            _Btn(
-              'Test connection',
-              _BtnKind.secondary,
-              () => unwired('Test connection'),
-            ),
-            _Btn('Sign out', _BtnKind.danger, () {
+            _Btn('Test connection', _BtnKind.secondary, () async {
+              final watch = Stopwatch()..start();
+              try {
+                await api?.ping();
+                toast('Connected · ${watch.elapsedMilliseconds} ms');
+              } on SubsonicError catch (e) {
+                toast(e.message);
+              }
+            }),
+            _Btn('Remove server', _BtnKind.danger, () {
               Navigator.of(context).popUntil((r) => r.isFirst);
               app.signOut();
+              toast('Server removed');
             }),
-          ]),
-        ],
-      ),
-      'addServer' => _Page(
-        title: 'Add a server',
-        children: (context) => [
-          const _Intro(
-            'Any Subsonic or OpenSubsonic server works: Navidrome, Gonic, Airsonic-Advanced, LMS, Ampache…',
-          ),
-          // UNWIRED: the app holds a single server; adding another needs a store.
-          const _Fields(),
-          _Group(null, [
-            _Toggle(
-              'Use legacy authentication',
-              'legacyAuth',
-              sub: 'Only for old servers without token auth',
-            ),
-            _Toggle('Trust a self-signed certificate', 'newSelfSigned'),
-          ]),
-          _Actions([
-            _Btn('Connect', _BtnKind.primary, () => unwired('Add a server')),
           ]),
         ],
       ),
@@ -302,11 +292,11 @@ class _SubScreen extends StatelessWidget {
         children: (context) => [
           _Storage(),
           _Section('Downloads', [
-            for (final (title, size) in _sampleDownloads)
-              _Download(title, size),
+            if (app.packs.isEmpty) const _Note('Nothing downloaded yet.'),
+            for (final p in app.packs) _Download(p),
           ]),
           _Section('Storage limit', [
-            for (final v in const ['16 GB', '32 GB', '64 GB', 'No limit'])
+            for (final v in Offline.downloadLimits.keys)
               _Radio(
                 v,
                 on: app.str('dlLimit', '32 GB') == v,
@@ -314,11 +304,10 @@ class _SubScreen extends StatelessWidget {
               ),
           ]),
           _Actions([
-            _Btn(
-              'Remove all downloads',
-              _BtnKind.danger,
-              () => unwired('Remove all downloads'),
-            ),
+            _Btn('Remove all downloads', _BtnKind.danger, () {
+              app.removeAllDownloads();
+              toast('All downloads removed');
+            }),
           ]),
         ],
       ),
@@ -342,10 +331,12 @@ class _SubScreen extends StatelessWidget {
       'history' => _Page(
         title: 'Listening history',
         children: (context) => [
-          // UNWIRED: counts are sample data; there is no local play history.
           _Section(null, [
-            _Info('Plays recorded', '18,204'),
-            _Info('Since', 'March 2024'),
+            _Info('Plays recorded', '${app.plays}'),
+            _Info(
+              'Since',
+              since == null ? '–' : '${_months[since.month - 1]} ${since.year}',
+            ),
           ]),
           _Group(null, [
             _Toggle(
@@ -355,25 +346,25 @@ class _SubScreen extends StatelessWidget {
             ),
           ]),
           _Actions([
-            _Btn(
-              'Export as JSON',
-              _BtnKind.secondary,
-              () => unwired('Export listening history'),
-            ),
+            _Btn('Export as JSON', _BtnKind.secondary, () async {
+              try {
+                toast('Saved ${await app.exportHistory()}');
+              } on Object catch (e) {
+                toast('Export failed: $e');
+              }
+            }),
+            // UNWIRED: an import needs the Last.fm or ListenBrainz API.
             _Btn(
               'Import from Last.fm or ListenBrainz',
               _BtnKind.secondary,
               () => unwired('Import listening history'),
             ),
-            _Btn(
-              'Clear history',
-              _BtnKind.danger,
-              () => unwired('Clear listening history'),
-            ),
+            _Btn('Clear history', _BtnKind.danger, () {
+              app.clearHistory();
+              toast('History cleared');
+            }),
           ]),
-          const _Note(
-            'Clearing history resets recommendations for this profile only.',
-          ),
+          const _Note('Plays are recorded on this device, for every server.'),
         ],
       ),
       'about' => _Page(
@@ -710,45 +701,114 @@ class _Note extends StatelessWidget {
   );
 }
 
-class _Fields extends StatelessWidget {
-  const _Fields();
+class _AddServer extends StatefulWidget {
+  const _AddServer();
+
+  @override
+  State<_AddServer> createState() => _AddServerState();
+}
+
+class _AddServerState extends State<_AddServer> {
+  final _url = TextEditingController();
+  final _user = TextEditingController();
+  final _secret = TextEditingController();
+  var _legacy = false, _selfSigned = false, _busy = false;
+
+  @override
+  void dispose() {
+    _url.dispose();
+    _user.dispose();
+    _secret.dispose();
+    super.dispose();
+  }
+
+  Future<void> _connect() async {
+    if (_busy) return;
+    setState(() => _busy = true);
+    final error = await app.connect(
+      _url.text,
+      _user.text,
+      _secret.text,
+      legacy: _legacy,
+      selfSigned: _selfSigned,
+    );
+    // On success the tabs start over on the new server and this screen with
+    // them.
+    toast(error ?? 'Server added');
+    if (mounted) setState(() => _busy = false);
+  }
+
+  Widget _field(
+    UT t,
+    String label,
+    String hint,
+    TextEditingController controller, {
+    TextInputType keyboard = TextInputType.text,
+    bool obscure = false,
+  }) => Column(
+    crossAxisAlignment: CrossAxisAlignment.start,
+    children: [
+      Text(label, style: ts(13, 600, color: t.tx2)),
+      const SizedBox(height: 8),
+      UtField(
+        controller: controller,
+        hint: hint,
+        keyboard: keyboard,
+        obscure: obscure,
+      ),
+    ],
+  );
 
   @override
   Widget build(BuildContext context) {
     final t = UT.of(context);
-    Widget field(
-      String label,
-      String hint,
-      TextInputType kb, {
-      bool obscure = false,
-    }) => Column(
-      crossAxisAlignment: CrossAxisAlignment.start,
-      children: [
-        Text(label, style: ts(13, 600, color: t.tx2)),
-        const SizedBox(height: 8),
-        UtField(hint: hint, keyboard: kb, obscure: obscure),
+    return _Page(
+      title: 'Add a server',
+      children: (context) => [
+        const _Intro(
+          'Any Subsonic or OpenSubsonic server works: Navidrome, Gonic, Airsonic-Advanced, LMS, Ampache…',
+        ),
+        Padding(
+          padding: const EdgeInsets.symmetric(horizontal: 20),
+          child: Column(
+            children: [
+              _field(
+                t,
+                'Server address',
+                'https://music.example.org',
+                _url,
+                keyboard: TextInputType.url,
+              ),
+              const SizedBox(height: 14),
+              _field(t, 'Username', 'username', _user),
+              const SizedBox(height: 14),
+              _field(
+                t,
+                'Password or API key',
+                '••••••••',
+                _secret,
+                obscure: true,
+              ),
+            ],
+          ),
+        ),
+        _Group(null, [
+          SwitchRow(
+            'Use legacy authentication',
+            sub: 'Only for old servers without token auth',
+            on: _legacy,
+            onTap: () => setState(() => _legacy = !_legacy),
+          ),
+          SwitchRow(
+            'Trust a self-signed certificate',
+            on: _selfSigned,
+            onTap: () => setState(() => _selfSigned = !_selfSigned),
+          ),
+        ]),
+        _Actions([
+          _Btn(_busy ? 'Connecting…' : 'Connect', _BtnKind.primary, _connect),
+        ]),
       ],
-    );
-    return Padding(
-      padding: const EdgeInsets.symmetric(horizontal: 20),
-      child: Column(
-        children: [
-          field(
-            'Server address',
-            'https://music.example.org',
-            TextInputType.url,
-          ),
-          const SizedBox(height: 14),
-          field('Username', 'username', TextInputType.text),
-          const SizedBox(height: 14),
-          field(
-            'Password or API key',
-            '••••••••',
-            TextInputType.text,
-            obscure: true,
-          ),
-        ],
-      ),
     );
   }
 }
@@ -757,21 +817,12 @@ class _Storage extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final t = UT.of(context);
-    Widget key(Color c, String text) => Row(
-      mainAxisSize: MainAxisSize.min,
-      children: [
-        Container(
-          width: 8,
-          height: 8,
-          decoration: BoxDecoration(
-            color: c,
-            borderRadius: BorderRadius.circular(2),
-          ),
-        ),
-        const SizedBox(width: 6),
-        Text(text, style: ts(12, 400, color: t.tx2)),
-      ],
-    );
+    final used = app.downloadedBytes;
+    final limit = app.str('dlLimit', '32 GB');
+    final gb = Offline.downloadLimits[limit] ?? 0;
+    // ponytail: the bar is the downloads against their limit. The canvas'
+    // "Other apps" and "Free" need the disk's own figures, which only a
+    // plugin can read.
     return Padding(
       padding: const EdgeInsets.symmetric(horizontal: 20),
       child: Column(
@@ -782,24 +833,12 @@ class _Storage extends StatelessWidget {
             child: Container(
               height: 12,
               color: t.s3,
-              child: Row(
-                children: [
-                  Expanded(
-                    flex: (_sampleStorage.musicPct * 10).round(),
-                    child: ColoredBox(color: t.ac),
-                  ),
-                  Expanded(
-                    flex: (_sampleStorage.otherPct * 10).round(),
-                    child: ColoredBox(color: t.tx3),
-                  ),
-                  Expanded(
-                    flex:
-                        1000 -
-                        (_sampleStorage.musicPct * 10).round() -
-                        (_sampleStorage.otherPct * 10).round(),
-                    child: const SizedBox.shrink(),
-                  ),
-                ],
+              alignment: Alignment.centerLeft,
+              child: FractionallySizedBox(
+                widthFactor: gb == 0
+                    ? 0
+                    : (used / (gb * 1024 * 1024 * 1024)).clamp(0.0, 1.0),
+                child: ColoredBox(color: t.ac, child: const SizedBox.expand()),
               ),
             ),
           ),
@@ -807,13 +846,27 @@ class _Storage extends StatelessWidget {
           Wrap(
             spacing: 16,
             runSpacing: 6,
+            crossAxisAlignment: WrapCrossAlignment.center,
             children: [
-              key(t.ac, 'Undertone · ${_sampleStorage.music}'),
-              key(t.tx3, 'Other apps · ${_sampleStorage.other}'),
-              Text(
-                'Free · ${_sampleStorage.free}',
-                style: ts(12, 400, color: t.tx2),
+              Row(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  Container(
+                    width: 8,
+                    height: 8,
+                    decoration: BoxDecoration(
+                      color: t.ac,
+                      borderRadius: BorderRadius.circular(2),
+                    ),
+                  ),
+                  const SizedBox(width: 6),
+                  Text(
+                    'Undertone · ${bytesLabel(used)}',
+                    style: ts(12, 400, color: t.tx2),
+                  ),
+                ],
               ),
+              Text('Limit · $limit', style: ts(12, 400, color: t.tx2)),
             ],
           ),
         ],
@@ -823,47 +876,61 @@ class _Storage extends StatelessWidget {
 }
 
 class _Download extends StatelessWidget {
-  const _Download(this.title, this.size);
-  final String title, size;
+  const _Download(this.pack);
+  final Pack pack;
 
   @override
   Widget build(BuildContext context) {
     final t = UT.of(context);
+    final size = bytesLabel(app.packBytes(pack));
     return _RowShell(
       onTap: null,
       child: Row(
         children: [
-          Container(
-            width: 44,
-            height: 44,
-            decoration: BoxDecoration(
-              color: t.s3,
-              borderRadius: BorderRadius.circular(6),
+          if (pack.key == 'liked')
+            Container(
+              width: 44,
+              height: 44,
+              decoration: BoxDecoration(
+                color: t.ac,
+                borderRadius: BorderRadius.circular(6),
+              ),
+              child: Icon(Icons.favorite_rounded, size: 20, color: t.onAc),
+            )
+          else
+            Cover(
+              pack.coverArt,
+              size: 44,
+              radius: 6,
+              icon: Icons.library_music_outlined,
             ),
-            child: Icon(Icons.library_music_outlined, size: 20, color: t.tx2),
-          ),
           const SizedBox(width: 16),
           Expanded(
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
                 Text(
-                  title,
+                  pack.title,
                   maxLines: 1,
                   overflow: TextOverflow.ellipsis,
                   style: ts(15, 500, color: t.tx),
                 ),
                 const SizedBox(height: 2),
-                Text(size, style: ts(12, 400, color: t.tx3)),
+                Text(
+                  app.downloading.contains(pack.key)
+                      ? '${pack.kind} · downloading, $size so far'
+                      : '${pack.kind} · $size',
+                  style: ts(12, 400, color: t.tx3),
+                ),
               ],
             ),
           ),
           IconTap(
             Icons.close_rounded,
-            label: 'Remove download of $title',
+            label: 'Remove download of ${pack.title}',
             color: t.tx2,
             size: 18,
-            onTap: () => unwired('Remove download'),
+            onTap: () => app.removeDownload(pack.key),
           ),
         ],
       ),

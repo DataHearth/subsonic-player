@@ -2,16 +2,21 @@ import 'package:material_ui/material_ui.dart';
 
 import 'album.dart';
 import 'app.dart';
+import 'offline.dart';
+import 'sheets.dart';
 import 'subsonic.dart';
 import 'theme.dart';
 import 'unwired.dart';
 import 'widgets.dart';
 
 class _Data {
-  const _Data(this.title, this.desc, this.meta, this.songs, {this.coverArt});
-  final String title, desc, meta;
-  final List<Song> songs;
-  final String? coverArt;
+  const _Data(this.desc, this.meta, this.pack);
+  final String desc, meta;
+
+  /// The songs, as they are downloaded and handed to the options sheet.
+  final Pack pack;
+  String get title => pack.title;
+  List<Song> get songs => pack.songs;
 }
 
 class PlaylistScreen extends StatefulWidget {
@@ -48,30 +53,42 @@ class _PlaylistScreenState extends State<PlaylistScreen> {
       final songs = await api.randomSongs(size: 30);
       final minutes = (songs.fold(0, (a, s) => a + s.duration) / 60).round();
       return _Data(
-        mix.name,
         mix.who,
         mix.radio
             ? 'Endless radio'
             : 'Made for you · ${songs.length} songs · $minutes min',
-        songs,
+        Pack.list('mix:${mix.id}', mix.name, songs),
       );
     }
+    // From the server, or from the download when it is out of reach.
     if (widget.liked) {
-      final songs = (await api.starred()).songs;
+      Pack liked;
+      try {
+        liked = Pack.list('liked', 'Liked songs', (await api.starred()).songs);
+      } on SubsonicError {
+        final kept = app.pack('liked');
+        if (kept == null) rethrow;
+        liked = kept;
+      }
+      final n = liked.songs.length;
       return _Data(
-        'Liked songs',
         'Everything you’ve hearted.',
-        '${songs.length} ${songs.length == 1 ? 'song' : 'songs'}',
-        songs,
+        '$n ${n == 1 ? 'song' : 'songs'}',
+        liked,
       );
     }
-    final p = await api.playlist(widget.id!);
+    Playlist p;
+    try {
+      p = await api.playlist(widget.id!);
+    } on SubsonicError {
+      final kept = app.pack('playlist:${widget.id}');
+      if (kept == null) rethrow;
+      p = Playlist.fromJson(kept.data);
+    }
     return _Data(
-      p.name,
       p.comment ?? '',
       tracksMeta(p.songs.length, p.duration),
-      p.songs,
-      coverArt: p.coverArt,
+      Pack.playlist(p),
     );
   }
 
@@ -126,7 +143,7 @@ class _Body extends StatelessWidget {
         ),
       );
     }
-    return Cover(data.coverArt, size: 220, radius: 8);
+    return Cover(data.pack.coverArt, size: 220, radius: 8);
   }
 
   @override
@@ -150,7 +167,7 @@ class _Body extends StatelessWidget {
               children: [
                 DetailBar(
                   color: tint.ink,
-                  onMore: () => unwired('Playlist options'),
+                  onMore: () => showMoreSheet(context, playlist: data.pack),
                 ),
                 const SizedBox(height: 14),
                 Center(
@@ -197,12 +214,7 @@ class _Body extends StatelessWidget {
                     if (!radio)
                       Transform.translate(
                         offset: const Offset(-10, 0),
-                        child: IconTap(
-                          Icons.arrow_circle_down_rounded,
-                          label: 'Download playlist',
-                          color: tint.ink,
-                          onTap: () => unwired('Download playlist'),
-                        ),
+                        child: DownloadTap(data.pack, color: tint.ink),
                       ),
                     const Spacer(),
                     if (!radio)

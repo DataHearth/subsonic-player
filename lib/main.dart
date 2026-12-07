@@ -45,7 +45,9 @@ class UndertoneApp extends StatelessWidget {
           ),
         ),
       ),
-      home: app.api == null ? const OnboardingScreen() : const Shell(),
+      home: app.api == null
+          ? const OnboardingScreen()
+          : Shell(key: ValueKey(app.api!.id)),
     ),
   );
 }

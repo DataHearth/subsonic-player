@@ -63,11 +63,15 @@ class TwoLine extends StatelessWidget {
     this.gap = 2,
     this.color,
     this.subColor,
+    this.downloaded = false,
   });
   final String title, sub;
   final double size, gap;
   final int weight;
   final Color? color, subColor;
+
+  /// Leads the second line with the canvas' "Downloaded" badge.
+  final bool downloaded;
 
   @override
   Widget build(BuildContext context) {
@@ -83,11 +87,26 @@ class TwoLine extends StatelessWidget {
           style: ts(size, weight, color: color ?? t.tx),
         ),
         SizedBox(height: gap),
-        Text(
-          sub,
-          maxLines: 1,
-          overflow: TextOverflow.ellipsis,
-          style: ts(12, 400, color: subColor ?? t.tx2),
+        Row(
+          children: [
+            if (downloaded) ...[
+              Icon(
+                Icons.download_for_offline_rounded,
+                size: 14,
+                color: t.acTx,
+                semanticLabel: 'Downloaded',
+              ),
+              const SizedBox(width: 6),
+            ],
+            Flexible(
+              child: Text(
+                sub,
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                style: ts(12, 400, color: subColor ?? t.tx2),
+              ),
+            ),
+          ],
         ),
       ],
     );
@@ -108,7 +127,9 @@ class MediaRow extends StatelessWidget {
     this.labelGap = 2,
     this.color,
     this.subColor,
+    this.downloaded = false,
   });
+  final bool downloaded;
   final Widget leading;
   final String title, sub;
   final VoidCallback? onTap;
@@ -132,6 +153,7 @@ class MediaRow extends StatelessWidget {
               gap: labelGap,
               color: color,
               subColor: subColor,
+              downloaded: downloaded,
             ),
           ),
           ...trailing,

@@ -10,18 +10,36 @@ import 'subsonic.dart';
 import 'theme.dart';
 import 'widgets.dart';
 
+/// A search result, also what "Recent" keeps of the ones that were opened.
 class _Hit {
-  const _Hit(
-    this.title,
-    this.sub,
-    this.onTap, {
-    this.artId,
-    this.round = false,
-  });
-  final String title, sub;
+  const _Hit(this.kind, this.id, this.title, this.sub, {this.artId, this.song});
+
+  _Hit.fromJson(Json j)
+    : this(
+        j['kind'] as String,
+        j['id'] as String,
+        j['title'] as String,
+        j['sub'] as String,
+        artId: j['artId'] as String?,
+        song: j['song'] as Json?,
+      );
+
+  /// 'artist', 'album' or 'song'.
+  final String kind;
+  final String id, title, sub;
   final String? artId;
-  final bool round;
-  final VoidCallback onTap;
+
+  /// The server's JSON of a song: it plays, there is no screen to open.
+  final Json? song;
+
+  Json toJson() => {
+    'kind': kind,
+    'id': id,
+    'title': title,
+    'sub': sub,
+    'artId': ?artId,
+    'song': ?song,
+  };
 }
 
 const _scopes = ['Everything', 'In my library', 'Discover'];
@@ -47,7 +65,7 @@ class SearchScreen extends StatefulWidget {
 class _SearchScreenState extends State<SearchScreen> {
   final _ctl = TextEditingController();
   late final Future<List<Genre>> _genres = app.api!.genres();
-  late List<String> _recents = _loadRecents();
+  late List<_Hit> _recents = _loadRecents();
   Timer? _debounce;
   int _scope = 0;
   String? _genre;
@@ -60,28 +78,46 @@ class _SearchScreenState extends State<SearchScreen> {
     super.dispose();
   }
 
-  List<String> _loadRecents() {
+  /// Ids mean nothing on another server, so each has its own recents.
+  String get _recentsKey => 'recents ${app.api!.id}';
+
+  List<_Hit> _loadRecents() {
     try {
       return [
-        for (final q
-            in jsonDecode(app.str('recentSearches', '[]')) as List<dynamic>)
-          q as String,
+        for (final h in jsonDecode(app.str(_recentsKey, '[]')) as List)
+          _Hit.fromJson(h as Json),
       ];
     } on Object {
       return [];
     }
   }
 
-  void _storeRecents(List<String> list) {
-    setState(() => _recents = list);
-    app.setStr('recentSearches', jsonEncode(list));
+  void _storeRecents(Iterable<_Hit> list) {
+    setState(() => _recents = list.take(8).toList());
+    app.setStr(_recentsKey, jsonEncode([for (final h in _recents) h.toJson()]));
   }
 
-  void _remember(String q) {
-    q = q.trim();
-    if (q.isEmpty) return;
-    _storeRecents([q, ..._recents.where((r) => r != q)].take(8).toList());
+  bool _same(_Hit a, _Hit b) => a.kind == b.kind && a.id == b.id;
+
+  void _open(_Hit h) {
+    _storeRecents([h, ..._recents.where((r) => !_same(r, h))]);
+    switch (h.kind) {
+      case 'artist':
+        push(context, ArtistScreen(h.id));
+      case 'album':
+        push(context, AlbumScreen(h.id));
+      default:
+        app.play([Song.fromJson(h.song!)], from: 'Search');
+    }
   }
+
+  _Hit _albumHit(Album a) => _Hit(
+    'album',
+    a.id,
+    a.name,
+    ['Album', a.artist, if (a.year != null) a.year].join(' · '),
+    artId: a.coverArt,
+  );
 
   void _run(String q) {
     q = q.trim();
@@ -95,42 +131,23 @@ class _SearchScreenState extends State<SearchScreen> {
     final r = await app.api!.search(q);
     return [
       for (final a in r.artists)
-        _Hit(
-          a.name,
-          'Artist',
-          () {
-            _remember(q);
-            push(context, ArtistScreen(a.id));
-          },
-          artId: a.coverArt,
-          round: true,
-        ),
-      for (final a in r.albums)
-        _Hit(
-          a.name,
-          ['Album', a.artist, if (a.year != null) a.year].join(' · '),
-          () {
-            _remember(q);
-            push(context, AlbumScreen(a.id));
-          },
-          artId: a.coverArt,
-        ),
+        _Hit('artist', a.id, a.name, 'Artist', artId: a.coverArt),
+      for (final a in r.albums) _albumHit(a),
       for (final s in r.songs)
-        _Hit(s.title, 'Song · ${s.artist}', () {
-          _remember(q);
-          app.play([s], from: 'Search');
-        }, artId: s.coverArt),
+        _Hit(
+          'song',
+          s.id,
+          s.title,
+          'Song · ${s.artist}',
+          artId: s.coverArt,
+          song: s.json,
+        ),
     ];
   }
 
   Future<List<_Hit>> _byGenre(String name) async => [
     for (final a in await app.api!.albums('byGenre', genre: name, size: 100))
-      _Hit(
-        a.name,
-        ['Album', a.artist, if (a.year != null) a.year].join(' · '),
-        () => push(context, AlbumScreen(a.id)),
-        artId: a.coverArt,
-      ),
+      _albumHit(a),
   ];
 
   void _pickGenre(String name) {
@@ -147,12 +164,6 @@ class _SearchScreenState extends State<SearchScreen> {
       _genre = null;
       _hits = null;
     });
-  }
-
-  void _useRecent(String q) {
-    _ctl.text = q;
-    _ctl.selection = TextSelection.collapsed(offset: q.length);
-    _run(q);
   }
 
   @override
@@ -216,7 +227,6 @@ class _SearchScreenState extends State<SearchScreen> {
                           },
                           onSubmitted: (q) {
                             _debounce?.cancel();
-                            _remember(q);
                             _run(q);
                           },
                         ),
@@ -283,7 +293,11 @@ class _SearchScreenState extends State<SearchScreen> {
             future: _hits!,
             builder: (context, hits) => hits.isEmpty
                 ? _empty(t)
-                : Column(children: [for (final h in hits) _HitRow(h)]),
+                : Column(
+                    children: [
+                      for (final h in hits) _HitRow(h, onTap: () => _open(h)),
+                    ],
+                  ),
           ),
       ],
     );
@@ -303,8 +317,6 @@ class _SearchScreenState extends State<SearchScreen> {
     ),
   );
 
-  // UNWIRED: the canvas lists recently opened artists, songs and albums with
-  // their covers; only the text of recent searches is kept.
   Widget _recentsSection(UT t) {
     if (_recents.isEmpty) return const SizedBox.shrink();
     return Padding(
@@ -316,31 +328,11 @@ class _SearchScreenState extends State<SearchScreen> {
             padding: const EdgeInsets.only(bottom: 6),
             child: Text('Recent', style: ts(15, 700, color: t.tx)),
           ),
-          for (final q in _recents)
-            MediaRow(
-              onTap: () => _useRecent(q),
-              leading: Container(
-                width: 48,
-                height: 48,
-                decoration: BoxDecoration(
-                  color: t.s3,
-                  borderRadius: BorderRadius.circular(4),
-                ),
-                child: Icon(Icons.history_rounded, color: t.tx3),
-              ),
-              title: q,
-              sub: 'Recent search',
-              labelGap: 3,
-              trailing: [
-                IconTap(
-                  Icons.close_rounded,
-                  label: 'Remove $q',
-                  size: 18,
-                  color: t.tx3,
-                  onTap: () =>
-                      _storeRecents([..._recents.where((r) => r != q)]),
-                ),
-              ],
+          for (final h in _recents)
+            _HitRow(
+              h,
+              onTap: () => _open(h),
+              onRemove: () => _storeRecents(_recents.where((r) => r != h)),
             ),
         ],
       ),
@@ -449,17 +441,38 @@ class _GenreTile extends StatelessWidget {
 }
 
 class _HitRow extends StatelessWidget {
-  const _HitRow(this.hit);
+  const _HitRow(this.hit, {required this.onTap, this.onRemove});
   final _Hit hit;
+  final VoidCallback onTap;
+
+  /// Set on a recent: the cross that forgets it.
+  final VoidCallback? onRemove;
 
   @override
   Widget build(BuildContext context) {
     return MediaRow(
-      onTap: hit.onTap,
-      leading: Cover(hit.artId, size: 48, radius: hit.round ? 24 : 4),
+      onTap: onTap,
+      leading: Cover(
+        hit.artId,
+        size: 48,
+        radius: hit.kind == 'artist' ? 24 : 4,
+        icon: hit.kind == 'artist'
+            ? Icons.person_rounded
+            : Icons.music_note_rounded,
+      ),
       title: hit.title,
       sub: hit.sub,
       labelGap: 3,
+      trailing: [
+        if (onRemove != null)
+          IconTap(
+            Icons.close_rounded,
+            label: 'Remove ${hit.title}',
+            size: 18,
+            color: UT.of(context).tx3,
+            onTap: onRemove,
+          ),
+      ],
     );
   }
 }

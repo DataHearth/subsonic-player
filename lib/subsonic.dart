@@ -20,7 +20,8 @@ List<T> _list<T>(Object? v, T Function(Json) f) => [
 
 class Song {
   Song.fromJson(Json j)
-    : id = '${j['id']}',
+    : json = j,
+      id = '${j['id']}',
       title = j['title'] as String? ?? '',
       artist = j['artist'] as String? ?? '',
       album = j['album'] as String? ?? '',
@@ -37,8 +38,15 @@ class Song {
       samplingRate = (j['samplingRate'] as num?)?.toInt(),
       bpm = (j['bpm'] as num?)?.toInt(),
       genre = j['genre'] as String?,
+      gain =
+          (((j['replayGain'] as Json?)?['albumGain'] ??
+                      (j['replayGain'] as Json?)?['trackGain'])
+                  as num?)
+              ?.toDouble(),
       starred = j['starred'] != null;
 
+  /// What the server sent, kept so a downloaded song can be stored as is.
+  final Json json;
   final String id, title, artist, album;
   final String? albumId, artistId, coverArt, suffix, contentType, genre;
   final int duration;
@@ -46,6 +54,9 @@ class Song {
 
   /// OpenSubsonic only, and only when the file is tagged; 0 means unknown.
   final int? bpm;
+
+  /// ReplayGain in dB (OpenSubsonic), the album's or else the track's.
+  final double? gain;
   bool starred;
 
   /// "FLAC 16/44.1", "MP3 320", as shown in the canvas' format chips.
@@ -62,7 +73,8 @@ class Song {
 
 class Album {
   Album.fromJson(Json j)
-    : id = '${j['id']}',
+    : json = j,
+      id = '${j['id']}',
       name = (j['name'] ?? j['title'] ?? j['album']) as String? ?? '',
       artist = j['artist'] as String? ?? '',
       artistId = j['artistId']?.toString(),
@@ -76,6 +88,7 @@ class Album {
       starred = j['starred'] != null,
       songs = _list(j['song'], Song.fromJson);
 
+  final Json json;
   final String id, name, artist;
   final String? artistId, coverArt, genre;
   final int songCount, duration;
@@ -103,7 +116,8 @@ class Artist {
 
 class Playlist {
   Playlist.fromJson(Json j)
-    : id = '${j['id']}',
+    : json = j,
+      id = '${j['id']}',
       name = j['name'] as String? ?? '',
       owner = j['owner'] as String?,
       comment = j['comment'] as String?,
@@ -112,6 +126,7 @@ class Playlist {
       duration = (j['duration'] as num?)?.toInt() ?? 0,
       songs = _list(j['entry'], Song.fromJson);
 
+  final Json json;
   final String id, name;
   final String? owner, comment, coverArt;
   final int songCount, duration;
@@ -195,6 +210,9 @@ class Subsonic {
   final String base, user;
   final String? salt, token, password, apiKey;
   final http.Client _http;
+
+  /// Tells one saved server from another.
+  String get id => '$user@$base';
 
   Json toJson() => {
     'base': base,
@@ -281,6 +299,19 @@ class Subsonic {
   ).toString();
 
   Future<void> ping() => call('ping');
+
+  /// Admin accounts only; the others get an error.
+  Future<void> startScan() => call('startScan');
+
+  /// A public link to a song, album or playlist, if the server allows shares.
+  Future<String> share(String id) async {
+    final shares =
+        ((await call('createShare', {'id': id}))['shares'] as Json?)?['share']
+            as List?;
+    final url = (shares?.firstOrNull as Json?)?['url'] as String?;
+    if (url == null) throw SubsonicError('The server made no share link.');
+    return url;
+  }
 
   /// [type]: newest, recent, frequent, random, alphabeticalByName,
   /// alphabeticalByArtist, starred, byYear, byGenre.
