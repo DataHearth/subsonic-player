@@ -113,15 +113,34 @@ class AppState extends ChangeNotifier with Offline {
     if (api != server) return;
     engine = found;
     notifyListeners();
+    _flushPending();
   }
 
   /// Sets the engine's discovery level, 0 to 4.
-  Future<void> setDiscovery(int level) async {
+  Future<void> setDiscovery(int level) =>
+      _setPrefs((server) => server.setPreferences(discovery: level));
+
+  /// Changes the given recommendation preferences on the engine.
+  Future<void> setEnginePref({
+    bool? enabled,
+    bool? learnPlays,
+    bool? learnSkips,
+    bool? learnFavourites,
+  }) => _setPrefs(
+    (server) => server.setPreferences(
+      enabled: enabled,
+      learnPlays: learnPlays,
+      learnSkips: learnSkips,
+      learnFavourites: learnFavourites,
+    ),
+  );
+
+  Future<void> _setPrefs(Future<EnginePrefs> Function(Subsonic) change) async {
     final server = api;
     if (server == null || engine == null) return;
     final EnginePrefs prefs;
     try {
-      prefs = await server.setPreferences(discovery: level);
+      prefs = await change(server);
     } on SubsonicError catch (err) {
       toast(err.message);
       return;
@@ -129,6 +148,11 @@ class AppState extends ChangeNotifier with Offline {
     if (api != server || engine == null) return;
     engine = Engine(engine!.features, prefs);
     notifyListeners();
+  }
+
+  void _flushPending() {
+    final server = api;
+    if (server != null && engine != null) unawaited(flushPlays(server));
   }
 
   /// On mobile data and nothing better.
@@ -191,7 +215,10 @@ class AppState extends ChangeNotifier with Offline {
     player.playingStream.listen((_) => notifyListeners());
     unawaited(applyEq());
     unawaited(trimCaches());
-    player.positionStream.listen(_maybeScrobble);
+    player.positionStream.listen(positionChanged);
+    player.processingStateStream.listen((s) {
+      if (s == ProcessingState.completed) _heardEnds(next: _heard);
+    });
     player.errorStream.listen((e) => toast('Playback error: ${e.message}'));
   }
 
@@ -205,10 +232,17 @@ class AppState extends ChangeNotifier with Offline {
     notifyListeners();
   }
 
-  void _network(List<ConnectivityResult> now) => onCell =
-      now.contains(ConnectivityResult.mobile) &&
-      !now.contains(ConnectivityResult.wifi) &&
-      !now.contains(ConnectivityResult.ethernet);
+  var _online = true;
+
+  void _network(List<ConnectivityResult> now) {
+    onCell =
+        now.contains(ConnectivityResult.mobile) &&
+        !now.contains(ConnectivityResult.wifi) &&
+        !now.contains(ConnectivityResult.ethernet);
+    final online = now.any((c) => c != ConnectivityResult.none);
+    if (online && !_online) _flushPending();
+    _online = online;
+  }
 
   bool trusts(String host) =>
       (prefs.getStringList('trustedHosts') ?? const []).contains(host);
@@ -319,6 +353,7 @@ class AppState extends ChangeNotifier with Offline {
   /// Makes [server] the one in use. Every tab starts over: what they show
   /// belongs to the previous server.
   Future<void> _use(Subsonic? server) async {
+    _heardEnds();
     await player.stop();
     queue = [];
     live = null;
@@ -479,6 +514,7 @@ class AppState extends ChangeNotifier with Offline {
   }
 
   Future<void> playStation(Station station, [List<Station>? among]) async {
+    _heardEnds();
     live = station;
     recordStation(station);
     _liveSet = among ?? [station];
@@ -687,10 +723,48 @@ class AppState extends ChangeNotifier with Offline {
     unawaited(_prefetch());
   }
 
+  /// The track being heard, since when, and how far it got: what the engine
+  /// is told once it ends.
+  Song? _heard;
+  DateTime _heardSince = DateTime.now();
+  Duration _heardTo = Duration.zero;
+
+  /// Reports [_heard] to the engine, then starts hearing [next].
+  void _heardEnds({Song? next}) {
+    final song = _heard, server = api, prefs = engine?.prefs;
+    // ponytail: the seconds reported are the last position reached, not the
+    // time actually listened, so a seek forward counts as listening. Track
+    // real listening time if skips prove unreliable.
+    final seconds = _heardTo.inSeconds;
+    if (song != null &&
+        server != null &&
+        prefs != null &&
+        prefs.enabled &&
+        prefs.learnPlays &&
+        seconds >= 1) {
+      queuePlay(server.id, song.id, _heardSince, seconds);
+      unawaited(flushPlays(server));
+    }
+    _heard = next;
+    _heardSince = DateTime.now();
+    _heardTo = Duration.zero;
+  }
+
+  /// The player reached [position] in the current track.
+  @visibleForTesting
+  void positionChanged(Duration position) {
+    if (live != null) return;
+    // The furthest point, so a position of the next track that arrives
+    // before its index does not erase the one that ended.
+    if (position > _heardTo) _heardTo = position;
+    _maybeScrobble(position);
+  }
+
   void _trackChanged() {
     notifyListeners();
     _applyGain();
     final song = current;
+    _heardEnds(next: song);
     if (song == null) return;
     unawaited(_prefetch());
     unawaited(_continue());

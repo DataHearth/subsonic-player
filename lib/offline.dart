@@ -95,6 +95,7 @@ mixin Offline on ChangeNotifier {
   Future<void> initOffline() async {
     if (kIsWeb) return;
     _support = await getApplicationSupportDirectory();
+    _pendingFile = File('${_support.path}/pending-plays.jsonl');
     await _dir.create(recursive: true);
     for (final f in _dir.listSync().whereType<File>()) {
       if (f.path.endsWith('.part')) {
@@ -324,5 +325,110 @@ mixin Offline on ChangeNotifier {
     playsSince = null;
     _lastPlayed.clear();
     notifyListeners();
+  }
+
+  /// Where plays wait for the engine; null in a browser, where they wait in
+  /// [_pendingInMemory].
+  File? _pendingFile;
+  final _pendingInMemory = <String>[];
+
+  List<String> _pending() {
+    final file = _pendingFile;
+    if (file == null) return [..._pendingInMemory];
+    return file.existsSync() ? file.readAsLinesSync() : const [];
+  }
+
+  void _setPending(List<String> lines) {
+    final file = _pendingFile;
+    if (file == null) {
+      _pendingInMemory
+        ..clear()
+        ..addAll(lines);
+    } else {
+      file.writeAsStringSync(lines.map((l) => '$l\n').join());
+    }
+  }
+
+  /// Keeps a play of song [id] on the server whose [Subsonic.id] is
+  /// [server], until [flushPlays] sends it to the engine.
+  void queuePlay(
+    String server,
+    String id,
+    DateTime started,
+    int playedSeconds,
+  ) {
+    final line = jsonEncode({
+      'server': server,
+      'id': id,
+      'time': started.millisecondsSinceEpoch,
+      'played': playedSeconds,
+    });
+    final file = _pendingFile;
+    if (file == null) {
+      _pendingInMemory.add(line);
+    } else {
+      file.writeAsStringSync('$line\n', mode: FileMode.append);
+    }
+  }
+
+  var _sending = false;
+  Subsonic? _sendAgain;
+
+  /// Sends the kept plays of [api], oldest first. One that fails stays for
+  /// the next time; one that cannot be read is dropped. A call made while
+  /// plays are being sent is taken up once they are.
+  Future<void> flushPlays(Subsonic api) async {
+    if (_sending) {
+      _sendAgain = api;
+      return;
+    }
+    _sending = true;
+    try {
+      for (Subsonic? next = api; next != null; next = _sendAgain) {
+        _sendAgain = null;
+        await _sendPlays(next);
+      }
+    } finally {
+      _sending = false;
+    }
+  }
+
+  Future<void> _sendPlays(Subsonic api) async {
+    final lines = _pending();
+    if (lines.isEmpty) return;
+    final kept = <String>[];
+    var reachable = true;
+    for (final line in lines) {
+      final ({String server, String id, int time, int played}) play;
+      try {
+        final j = jsonDecode(line) as Json;
+        play = (
+          server: j['server'] as String,
+          id: j['id'] as String,
+          time: j['time'] as int,
+          played: j['played'] as int,
+        );
+      } on Object {
+        continue;
+      }
+      if (!reachable || play.server != api.id) {
+        kept.add(line);
+        continue;
+      }
+      try {
+        await api.reportPlay(
+          play.id,
+          started: DateTime.fromMillisecondsSinceEpoch(play.time),
+          playedSeconds: play.played,
+        );
+      } on Unreachable {
+        reachable = false;
+        kept.add(line);
+      } on SubsonicError {
+        kept.add(line);
+      }
+    }
+    // Plays queued while these were sent were appended after them.
+    _setPending([...kept, ..._pending().skip(lines.length)]);
   }
 }

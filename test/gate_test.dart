@@ -224,7 +224,7 @@ void main() {
 
   const engineRows = [
     'RECOMMENDATIONS',
-    'Engine',
+    'Recommendations',
     'Learn from what I play',
     'Learn from tracks I skip',
     'Use my favourites and ratings',

@@ -34,22 +34,6 @@ const _qualities = [
   ('MP3 320', 'For servers without Opus'),
 ];
 
-const _engines = [
-  (
-    'On this device',
-    'Private and works offline. Analyses audio while charging.',
-  ),
-  (
-    'On your server',
-    'A companion service next to your music server, shared by all your devices.',
-  ),
-  (
-    'ListenBrainz',
-    'Open, community-run recommendations. Your plays are sent to ListenBrainz.',
-  ),
-  ('Off', 'No recommendations: just your library.'),
-];
-
 const _themes = [('dark', 'Dark'), ('light', 'Light'), ('system', 'System')];
 
 class SettingsScreen extends StatelessWidget {
@@ -58,6 +42,12 @@ class SettingsScreen extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final api = app.api;
+    final engine = app.engine;
+    // Not app.has: the group stays when recommendations are off, so they can
+    // be turned back on.
+    final prefs = engine != null && engine.features.contains('preferences')
+        ? engine.prefs
+        : null;
     return _Page(
       title: 'Settings',
       children: (context) => [
@@ -148,22 +138,29 @@ class SettingsScreen extends StatelessWidget {
           ),
           _Toggle('Download on mobile data', 'cellDl'),
         ]),
-        // UNWIRED: the engine rows are stored, no recommendation engine reads
-        // them. The history is this device's, so it stays without an engine.
-        _Group(app.has('preferences') ? 'Recommendations' : 'History', [
-          if (app.has('preferences')) ...[
-            _NavRow(
-              'Engine',
-              value: app.str('engine', 'Not set'),
-              sub: 'On this device, on your server, or ListenBrainz',
-              onTap: () => push(context, const _SubScreen('engine')),
+        // The history is this device's, so it stays without an engine.
+        _Group(prefs != null ? 'Recommendations' : 'History', [
+          if (prefs != null) ...[
+            SwitchRow(
+              'Recommendations',
+              on: prefs.enabled,
+              onTap: () => app.setEnginePref(enabled: !prefs.enabled),
             ),
-            _Toggle('Learn from what I play', 'learnPlays', fallback: true),
-            _Toggle('Learn from tracks I skip', 'learnSkips', fallback: true),
-            _Toggle(
+            SwitchRow(
+              'Learn from what I play',
+              on: prefs.learnPlays,
+              onTap: () => app.setEnginePref(learnPlays: !prefs.learnPlays),
+            ),
+            SwitchRow(
+              'Learn from tracks I skip',
+              on: prefs.learnSkips,
+              onTap: () => app.setEnginePref(learnSkips: !prefs.learnSkips),
+            ),
+            SwitchRow(
               'Use my favourites and ratings',
-              'learnFav',
-              fallback: true,
+              on: prefs.learnFavourites,
+              onTap: () =>
+                  app.setEnginePref(learnFavourites: !prefs.learnFavourites),
             ),
           ],
           if (app.has('outside'))
@@ -320,23 +317,6 @@ class _SubScreen extends StatelessWidget {
               app.removeAllDownloads();
               toast('All downloads removed');
             }),
-          ]),
-        ],
-      ),
-      'engine' => _Page(
-        title: 'Recommendations',
-        children: (context) => [
-          const _Intro(
-            'Choose where your taste profile is built. You can switch at any time; your history stays.',
-          ),
-          _Section('Engine', [
-            for (final (v, sub) in _engines)
-              _Radio(
-                v,
-                sub: sub,
-                on: app.str('engine', 'Not set') == v,
-                onTap: () => app.setStr('engine', v),
-              ),
           ]),
         ],
       ),
