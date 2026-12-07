@@ -19,8 +19,16 @@ Json _ok(Json payload) => {
 
 final _album = {'id': 'al-1', 'name': 'Keeper', 'artist': 'Helloween'};
 
-/// A server with one album, and the engine methods of step one.
-Subsonic _server() => Subsonic(
+Json _failed(String message) => {
+  'subsonic-response': {
+    'status': 'failed',
+    'error': {'code': 0, 'message': message},
+  },
+};
+
+/// A server with one album, and the engine methods of step one; [undertone],
+/// when given, is what every engine method answers instead.
+Subsonic _server({Json? undertone}) => Subsonic(
   base: 'https://music.example.org',
   user: 'ann',
   password: 'sesame',
@@ -28,6 +36,9 @@ Subsonic _server() => Subsonic(
     final method = req.url.path
         .replaceFirst('/rest/', '')
         .replaceFirst(RegExp(r'\.view$'), '');
+    if (undertone != null && method.startsWith('undertone/')) {
+      return http.Response(jsonEncode(undertone), 200);
+    }
     final answer = switch (method) {
       'getAlbumList2' || 'undertone/getRediscover' => _ok({
         'albumList2': {
@@ -41,12 +52,7 @@ Subsonic _server() => Subsonic(
           ],
         },
       }),
-      _ => {
-        'subsonic-response': {
-          'status': 'failed',
-          'error': {'code': 70, 'message': 'Not found'},
-        },
-      },
+      _ => _failed('Not found'),
     };
     return http.Response(jsonEncode(answer), 200);
   }),
@@ -154,27 +160,66 @@ void main() {
     );
   });
 
-  testWidgets('home with the step-one engine shows mixes and not New to you', (
+  testWidgets(
+    'home with the step-one engine shows its sections and not New to you',
+    (tester) async {
+      app.engine = _engine(_stepOne);
+      await _pump(tester, const HomeScreen());
+      expect(find.text('Rediscover'), findsOneWidget);
+      expect(find.text('Discovery'), findsOneWidget);
+      expect(find.text('New to you'), findsNothing);
+    },
+  );
+
+  for (final (what, undertone) in [
+    ('fails', _failed('engine broke')),
+    (
+      'is empty',
+      _ok({
+        'albumList2': {'album': <Json>[]},
+        'mixes': {'mix': <Json>[]},
+      }),
+    ),
+  ]) {
+    testWidgets('home hides an engine section whose answer $what', (
+      tester,
+    ) async {
+      app
+        ..api = _server(undertone: undertone)
+        ..engine = _engine(_stepOne);
+      await _pump(tester, const HomeScreen());
+      for (final text in [
+        'Made for you',
+        'Mixes and radios',
+        'Rediscover',
+        'engine broke',
+      ]) {
+        expect(find.text(text), findsNothing, reason: text);
+      }
+      expect(find.byType(SnackBar), findsNothing);
+      expect(find.text('Discovery'), findsOneWidget);
+      expect(find.text('Keeper'), findsOneWidget);
+    });
+  }
+
+  testWidgets('made for you shows the tuned radios of an engine with them', (
     tester,
   ) async {
-    app.engine = _engine(_stepOne);
+    app.engine = _engine({'radios'});
     await _pump(tester, const HomeScreen());
     expect(find.text('Made for you'), findsOneWidget);
-    expect(find.text('Rediscover'), findsOneWidget);
-    expect(find.text('Discovery'), findsOneWidget);
-    expect(find.text('New to you'), findsNothing);
   });
 
   testWidgets('an engine found after the home opened shows its sections', (
     tester,
   ) async {
     await _pump(tester, const HomeScreen());
-    expect(find.text('Made for you'), findsNothing);
+    expect(find.text('Rediscover'), findsNothing);
     app
       ..engine = _engine(_stepOne)
       ..notifyListeners();
     await tester.pumpAndSettle();
-    expect(find.text('Made for you'), findsOneWidget);
+    expect(find.text('Rediscover'), findsOneWidget);
   });
 
   const engineRows = [
@@ -225,6 +270,7 @@ void main() {
       addTearDown(() => dir.deleteSync(recursive: true));
       var extensions = ['formPost', 'undertone'];
       var online = true;
+      http.Response? gateway;
       Subsonic open() =>
           Subsonic(
               base: 'https://music.example.org',
@@ -232,6 +278,7 @@ void main() {
               password: 'sesame',
               client: MockClient((req) async {
                 if (!online) throw http.ClientException('offline');
+                if (gateway != null) return gateway;
                 final method = req.url.path
                     .replaceFirst('/rest/', '')
                     .replaceFirst(RegExp(r'\.view$'), '');
@@ -272,6 +319,23 @@ void main() {
       expect(app.has('mixes'), isTrue, reason: 'offline, the kept answer');
       await pumpEventQueue();
       expect(app.has('mixes'), isTrue, reason: 'unreachable is not gone');
+
+      // A reverse proxy in front of a restarting server, then an engine
+      // whose upstream is down.
+      online = true;
+      for (final down in [
+        http.Response('<html>Bad Gateway</html>', 502),
+        http.Response(jsonEncode(_failed('Upstream unreachable')), 502),
+      ]) {
+        gateway = down;
+        app
+          ..api = open()
+          ..engine = null;
+        await app.loadEngine();
+        await pumpEventQueue();
+        expect(app.has('mixes'), isTrue, reason: down.body);
+      }
+      gateway = null;
 
       online = true;
       extensions = ['formPost'];

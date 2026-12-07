@@ -642,6 +642,26 @@ class Loader<T> extends StatelessWidget {
   }
 }
 
+/// What [future] gives, or nothing at all while it loads, when it fails and
+/// when it gives an empty list: for an engine section, which is never shown
+/// empty and raises no error.
+class IfAny<T> extends StatelessWidget {
+  const IfAny({super.key, required this.future, required this.builder});
+  final Future<List<T>> future;
+  final Widget Function(BuildContext, List<T>) builder;
+
+  @override
+  Widget build(BuildContext context) => FutureBuilder<List<T>>(
+    future: future,
+    builder: (context, snap) {
+      final items = snap.hasError ? null : snap.data;
+      return items == null || items.isEmpty
+          ? const SizedBox.shrink()
+          : builder(context, items);
+    },
+  );
+}
+
 /// Bottom sheet of the canvas: 28 radius, handle, optional display title.
 Future<T?> showUtSheet<T>(
   BuildContext context, {

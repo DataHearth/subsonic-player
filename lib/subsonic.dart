@@ -409,6 +409,12 @@ class Subsonic {
     } on Exception catch (e) {
       throw Unreachable(e);
     }
+    // A gateway in front of a server that is down or restarting answers for
+    // it, sometimes in a Subsonic envelope (an Undertone engine whose upstream
+    // is down): the server itself said nothing.
+    if (const {502, 503, 504}.contains(res.statusCode)) {
+      throw Unreachable('HTTP ${res.statusCode}');
+    }
     final Object? body;
     try {
       body = jsonDecode(utf8.decode(res.bodyBytes));

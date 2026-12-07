@@ -73,11 +73,11 @@ class _HomeScreenState extends State<HomeScreen> with Refresh {
             _quick(t),
             for (final (feature, section) in [
               ('preferences', _discovery),
-              ('mixes', _madeForYou),
+              ('radios', _madeForYou),
               ('outside', _newToYou),
-              ('rediscover', _rediscover),
             ])
               if (app.has(feature)) ...[const SizedBox(height: 28), section(t)],
+            if (app.has('rediscover')) _rediscover(t),
           ],
         ),
       ),
@@ -219,55 +219,54 @@ class _HomeScreenState extends State<HomeScreen> with Refresh {
       _header(t, 'Made for you', 'Mixes and radios'),
       const SizedBox(height: 12),
       _hList([
-        if (app.has('radios'))
-          for (final m in mixes)
-            Tap(
-              onTap: () => push(context, PlaylistScreen.mix(m)),
-              child: SizedBox(
-                width: 148,
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Container(
-                      width: 148,
-                      height: 148,
-                      padding: const EdgeInsets.all(12),
-                      decoration: BoxDecoration(
-                        color: m.bg,
-                        borderRadius: BorderRadius.circular(10),
-                      ),
-                      child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                        children: [
-                          Text(
-                            m.eyebrow.toUpperCase(),
-                            style: ts(11, 700, color: m.ink, spacing: 1.2),
-                          ),
-                          if (m.n != null)
-                            Text(
-                              m.n!,
-                              style: ts(
-                                56,
-                                800,
-                                color: m.ink,
-                                display: true,
-                                height: 0.9,
-                              ),
-                            )
-                          else
-                            Icon(m.icon, size: 44, color: m.ink),
-                        ],
-                      ),
+        for (final m in mixes)
+          Tap(
+            onTap: () => push(context, PlaylistScreen.mix(m)),
+            child: SizedBox(
+              width: 148,
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Container(
+                    width: 148,
+                    height: 148,
+                    padding: const EdgeInsets.all(12),
+                    decoration: BoxDecoration(
+                      color: m.bg,
+                      borderRadius: BorderRadius.circular(10),
                     ),
-                    const SizedBox(height: 6),
-                    Text(m.name, style: ts(14, 700, color: t.tx)),
-                    const SizedBox(height: 6),
-                    Text(m.who, style: ts(12, 400, color: t.tx2, height: 1.35)),
-                  ],
-                ),
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                      children: [
+                        Text(
+                          m.eyebrow.toUpperCase(),
+                          style: ts(11, 700, color: m.ink, spacing: 1.2),
+                        ),
+                        if (m.n != null)
+                          Text(
+                            m.n!,
+                            style: ts(
+                              56,
+                              800,
+                              color: m.ink,
+                              display: true,
+                              height: 0.9,
+                            ),
+                          )
+                        else
+                          Icon(m.icon, size: 44, color: m.ink),
+                      ],
+                    ),
+                  ),
+                  const SizedBox(height: 6),
+                  Text(m.name, style: ts(14, 700, color: t.tx)),
+                  const SizedBox(height: 6),
+                  Text(m.who, style: ts(12, 400, color: t.tx2, height: 1.35)),
+                ],
               ),
             ),
+          ),
       ]),
     ],
   );
@@ -364,60 +363,56 @@ class _HomeScreenState extends State<HomeScreen> with Refresh {
     ],
   );
 
-  Widget _rediscover(UT t) => Padding(
-    padding: const EdgeInsets.symmetric(horizontal: 16),
-    child: Column(
-      crossAxisAlignment: CrossAxisAlignment.stretch,
-      children: [
-        Text('Rediscover', style: hSection(t)),
-        const SizedBox(height: 12),
-        Loader<List<Album>>(
-          future: _rediscovered,
-          builder: (context, albums) => Column(
-            children: [
-              for (final a in albums)
-                Container(
-                  constraints: const BoxConstraints(minHeight: 64),
-                  margin: const EdgeInsets.only(bottom: 4),
-                  child: Row(
-                    children: [
-                      Expanded(
-                        child: MediaRow(
-                          onTap: () => push(context, AlbumScreen(a.id)),
-                          minHeight: 64,
-                          leading: Cover(a.coverArt, size: 56, radius: 6),
-                          title: a.name,
-                          sub: a.played == null
-                              ? a.artist
-                              : '${a.artist} · Last played ${_ago(a.played!)}',
-                          labelGap: 3,
-                        ),
-                      ),
-                      const SizedBox(width: 12),
-                      Tap(
-                        label: 'Play ${a.name}',
-                        onTap: () => app.playAlbum(a.id),
-                        child: Container(
-                          width: 44,
-                          height: 44,
-                          decoration: BoxDecoration(
-                            shape: BoxShape.circle,
-                            border: Border.all(color: t.line),
-                          ),
-                          child: Icon(
-                            Icons.play_arrow_rounded,
-                            size: 18,
-                            color: t.tx,
-                          ),
-                        ),
-                      ),
-                    ],
+  Widget _rediscover(UT t) => IfAny<Album>(
+    future: _rediscovered,
+    builder: (context, albums) => Padding(
+      padding: const EdgeInsets.fromLTRB(16, 28, 16, 0),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          Text('Rediscover', style: hSection(t)),
+          const SizedBox(height: 12),
+          for (final a in albums)
+            Container(
+              constraints: const BoxConstraints(minHeight: 64),
+              margin: const EdgeInsets.only(bottom: 4),
+              child: Row(
+                children: [
+                  Expanded(
+                    child: MediaRow(
+                      onTap: () => push(context, AlbumScreen(a.id)),
+                      minHeight: 64,
+                      leading: Cover(a.coverArt, size: 56, radius: 6),
+                      title: a.name,
+                      sub: a.played == null
+                          ? a.artist
+                          : '${a.artist} · Last played ${_ago(a.played!)}',
+                      labelGap: 3,
+                    ),
                   ),
-                ),
-            ],
-          ),
-        ),
-      ],
+                  const SizedBox(width: 12),
+                  Tap(
+                    label: 'Play ${a.name}',
+                    onTap: () => app.playAlbum(a.id),
+                    child: Container(
+                      width: 44,
+                      height: 44,
+                      decoration: BoxDecoration(
+                        shape: BoxShape.circle,
+                        border: Border.all(color: t.line),
+                      ),
+                      child: Icon(
+                        Icons.play_arrow_rounded,
+                        size: 18,
+                        color: t.tx,
+                      ),
+                    ),
+                  ),
+                ],
+              ),
+            ),
+        ],
+      ),
     ),
   );
 }

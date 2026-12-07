@@ -148,6 +148,28 @@ void main() {
     await expectLater(api.engine(), throwsA(isA<Unreachable>()));
   });
 
+  test('a gateway answering for a server that is down is not a server '
+      'without an engine', () async {
+    for (final down in [
+      http.Response('<html>Bad Gateway</html>', 502),
+      http.Response(jsonEncode(_failed(0, 'Upstream unreachable')), 502),
+      http.Response('Service Unavailable', 503),
+      http.Response('', 504),
+    ]) {
+      final api = Subsonic(
+        base: 'https://music.example.org',
+        user: 'ann',
+        password: 'sesame',
+        client: MockClient((_) async => down),
+      );
+      await expectLater(
+        api.engine(),
+        throwsA(isA<Unreachable>()),
+        reason: '${down.statusCode} ${down.body}',
+      );
+    }
+  });
+
   test('no engine when undertone is absent', () async {
     final (api, asked) = _server({
       'getOpenSubsonicExtensions': _extensions(['formPost']),
