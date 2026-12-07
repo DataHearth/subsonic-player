@@ -17,14 +17,23 @@ class HomeScreen extends StatefulWidget {
   State<HomeScreen> createState() => _HomeScreenState();
 }
 
-class _HomeScreenState extends State<HomeScreen> {
-  late final Future<List<Album>> _recent = _recentAlbums();
-  late final Future<List<Album>> _random = app.api!.albums('random', size: 4);
+class _HomeScreenState extends State<HomeScreen> with Refresh {
+  late Future<List<Album>> _recent = _recentAlbums();
+  late final Future<List<Album>> _random = app.api!.albums(
+    'random',
+    size: 4,
+    kept: true,
+  );
 
   Future<List<Album>> _recentAlbums() async {
-    final recent = await app.api!.albums('recent', size: 5);
-    return recent.isEmpty ? app.api!.albums('newest', size: 5) : recent;
+    final recent = await app.api!.albums('recent', size: 5, kept: true);
+    return recent.isEmpty
+        ? app.api!.albums('newest', size: 5, kept: true)
+        : recent;
   }
+
+  @override
+  void reload() => _recent = _recentAlbums();
 
   String get _greeting {
     final h = DateTime.now().hour;
@@ -415,7 +424,7 @@ class _HomeScreenState extends State<HomeScreen> {
                       const SizedBox(width: 12),
                       Tap(
                         label: 'Play ${a.name}',
-                        onTap: () => push(context, AlbumScreen(a.id)),
+                        onTap: () => app.playAlbum(a.id),
                         child: Container(
                           width: 44,
                           height: 44,

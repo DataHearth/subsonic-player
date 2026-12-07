@@ -659,7 +659,12 @@ const _eqPresets = {
 };
 const _eqHz = ['60 Hz', '250', '1k', '4k', '12k'];
 
-Future<void> showEqSheet(BuildContext context) =>
+Future<void> showEqSheet(BuildContext context) async {
+  if (!AppState.hasEq) return toast('The equalizer only exists on Android');
+  await _eqSheet(context);
+}
+
+Future<void> _eqSheet(BuildContext context) =>
     showUtSheet(context, title: null, builder: (_) => const _EqBody());
 
 class _EqBody extends StatefulWidget {

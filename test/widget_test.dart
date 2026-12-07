@@ -3,6 +3,8 @@ import 'dart:io';
 import 'dart:math';
 
 import 'package:flutter_test/flutter_test.dart';
+import 'package:http/http.dart' as http;
+import 'package:http/testing.dart';
 import 'package:subsonic_player/cache.dart';
 import 'package:subsonic_player/offline.dart';
 import 'package:subsonic_player/subsonic.dart';
@@ -77,6 +79,56 @@ void main() {
     expect(kept.songs.last.gain, isNull);
     expect(Pack.song(album.songs.last).songs.single.title, 'Two');
   });
+
+  test(
+    'a kept list answers at once, then says when the server moved',
+    () async {
+      var names = ['Rock'];
+      Subsonic open(Directory dir, void Function() onFresh) =>
+          Subsonic(
+              base: 'https://x',
+              user: 'a',
+              password: 'b',
+              client: MockClient(
+                (_) async => http.Response(
+                  jsonEncode({
+                    'subsonic-response': {
+                      'status': 'ok',
+                      'genres': {
+                        'genre': [
+                          for (final n in names) {'value': n},
+                        ],
+                      },
+                    },
+                  }),
+                  200,
+                ),
+              ),
+            )
+            ..keep = dir
+            ..onFresh = onFresh;
+      Future<List<String>> ask(Subsonic api) async => [
+        for (final g in await api.genres(kept: true)) g.name,
+      ];
+
+      final dir = Directory.systemTemp.createTempSync();
+      addTearDown(() => dir.deleteSync(recursive: true));
+      expect(await ask(open(dir, () {})), ['Rock']);
+
+      names = ['Rock', 'Jazz'];
+      var fresh = 0;
+      final next = open(dir, () => fresh++);
+      expect(await ask(next), ['Rock'], reason: 'the kept answer comes first');
+      await pumpEventQueue();
+      expect(fresh, 1);
+      expect(await ask(next), ['Rock', 'Jazz']);
+
+      final same = open(dir, () => fresh++);
+      expect(await ask(same), ['Rock', 'Jazz']);
+      await pumpEventQueue();
+      expect(fresh, 1, reason: 'nothing moved, nobody is told');
+    },
+  );
 
   test('the cache drops its oldest files beyond the cap', () async {
     final dir = await Directory.systemTemp.createTemp('undertone-test');

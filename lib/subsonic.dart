@@ -1,4 +1,6 @@
+import 'dart:async';
 import 'dart:convert';
+import 'dart:io';
 import 'dart:math';
 
 import 'package:crypto/crypto.dart';
@@ -214,6 +216,19 @@ class Subsonic {
   /// Tells one saved server from another.
   String get id => '$user@$base';
 
+  /// Where the answers asked with `kept` stay between two runs of the app;
+  /// null keeps nothing.
+  Directory? keep;
+
+  /// Called when the server no longer says what a kept answer said, or can't
+  /// be reached to tell: whoever shows the kept answer asks again.
+  void Function()? onFresh;
+
+  /// Prefix of the files this server leaves in [keep].
+  String get keptPrefix => md5.convert(utf8.encode(id)).toString();
+  final _checked = <String>{};
+  final _checking = <String, Future<Json>>{};
+
   Json toJson() => {
     'base': base,
     'user': user,
@@ -257,10 +272,63 @@ class Subsonic {
     return Uri.parse('$base/rest/$method.view').replace(queryParameters: q);
   }
 
+  /// With [kept], the first call of a run answers at once with what the
+  /// server said last time and asks the server behind it; [onFresh] tells
+  /// when that changed something. Later calls ask the server as usual.
   Future<Json> call(
     String method, [
     Map<String, Object?> params = const {},
-  ]) async {
+    bool kept = false,
+  ]) {
+    final dir = keep;
+    if (!kept || dir == null) return _ask(method, params);
+    final key = md5.convert(utf8.encode('$method $params')).toString();
+    final checking = _checking[key];
+    if (checking != null) return checking;
+    final file = File('${dir.path}/$keptPrefix-$key.json');
+    String? old;
+    Json? was;
+    try {
+      old = file.readAsStringSync();
+      was = jsonDecode(old) as Json;
+    } on Exception {
+      // Nothing kept yet, or a file cut short: the server answers.
+    }
+    Future<Json> ask({required bool behind}) async {
+      // A random pick differs every time: the next run shows the new one.
+      final tell = behind && params['type'] != 'random';
+      final Json r;
+      try {
+        r = await _ask(method, params);
+      } on SubsonicError {
+        if (tell) onFresh?.call();
+        rethrow;
+      }
+      final now = jsonEncode(r);
+      if (now != old) {
+        file.writeAsStringSync(now);
+        if (tell) onFresh?.call();
+      }
+      return r;
+    }
+
+    if (was == null || !_checked.add(key)) return ask(behind: false);
+    // Whoever asks again because of [onFresh] gets this answer, not a
+    // second request.
+    final f = _checking[key] = ask(behind: true);
+    f.ignore();
+    unawaited(
+      f
+          .whenComplete(
+            () =>
+                Timer(const Duration(seconds: 5), () => _checking.remove(key)),
+          )
+          .then((_) {}, onError: (_) {}),
+    );
+    return Future.value(was);
+  }
+
+  Future<Json> _ask(String method, Map<String, Object?> params) async {
     final http.Response res;
     try {
       res = await _http
@@ -322,6 +390,7 @@ class Subsonic {
     String? genre,
     int? fromYear,
     int? toYear,
+    bool kept = false,
   }) async => _list(
     ((await call('getAlbumList2', {
           'type': type,
@@ -330,7 +399,7 @@ class Subsonic {
           'genre': genre,
           'fromYear': fromYear,
           'toYear': toYear,
-        }))['albumList2']
+        }, kept))['albumList2']
         as Json?)?['album'],
     Album.fromJson,
   );
@@ -338,9 +407,10 @@ class Subsonic {
   Future<Album> album(String id) async =>
       Album.fromJson((await call('getAlbum', {'id': id}))['album'] as Json);
 
-  Future<List<Artist>> artists() async => [
+  Future<List<Artist>> artists({bool kept = false}) async => [
     for (final i
-        in ((await call('getArtists'))['artists'] as Json?)?['index']
+        in ((await call('getArtists', const {}, kept))['artists']
+                    as Json?)?['index']
                 as List? ??
             const [])
       ..._list((i as Json)['artist'], Artist.fromJson),
@@ -359,8 +429,9 @@ class Subsonic {
         Song.fromJson,
       );
 
-  Future<List<Playlist>> playlists() async => _list(
-    ((await call('getPlaylists'))['playlists'] as Json?)?['playlist'],
+  Future<List<Playlist>> playlists({bool kept = false}) async => _list(
+    ((await call('getPlaylists', const {}, kept))['playlists']
+        as Json?)?['playlist'],
     Playlist.fromJson,
   );
 
@@ -415,8 +486,8 @@ class Subsonic {
     );
   }
 
-  Future<List<Genre>> genres() async => _list(
-    ((await call('getGenres'))['genres'] as Json?)?['genre'],
+  Future<List<Genre>> genres({bool kept = false}) async => _list(
+    ((await call('getGenres', const {}, kept))['genres'] as Json?)?['genre'],
     Genre.fromJson,
   );
 
@@ -443,8 +514,12 @@ class Subsonic {
     Song.fromJson,
   );
 
-  Future<List<Station>> stations() async => _list(
-    ((await call('getInternetRadioStations'))['internetRadioStations']
+  Future<List<Station>> stations({bool kept = false}) async => _list(
+    ((await call(
+          'getInternetRadioStations',
+          const {},
+          kept,
+        ))['internetRadioStations']
         as Json?)?['internetRadioStation'],
     Station.fromJson,
   );

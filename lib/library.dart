@@ -8,6 +8,7 @@ import 'settings.dart';
 import 'sheets.dart';
 import 'subsonic.dart';
 import 'theme.dart';
+import 'unwired.dart';
 import 'widgets.dart';
 
 enum _Kind { playlist, radio, album, artist }
@@ -23,6 +24,7 @@ class _Item {
     this.pinned = false,
     this.liked = false,
     this.radio = false,
+    this.mix,
     this.played,
     this.created,
     this.dlKey,
@@ -33,6 +35,9 @@ class _Item {
   final VoidCallback onTap;
   final String? artId;
   final bool pinned, liked, radio;
+
+  /// A daily mix or tuned radio, drawn as its coloured tile.
+  final Mix? mix;
   final DateTime? played, created;
 
   /// Key of the [Pack] this item is downloaded as, for those that can be.
@@ -66,8 +71,11 @@ class LibraryScreen extends StatefulWidget {
   State<LibraryScreen> createState() => _LibraryScreenState();
 }
 
-class _LibraryScreenState extends State<LibraryScreen> {
+class _LibraryScreenState extends State<LibraryScreen> with Refresh {
   late Future<List<_Item>> _items = _load();
+
+  @override
+  void reload() => _items = _load();
   int _chip = 0;
   int _sort = 0;
   bool _grid = false;
@@ -93,10 +101,11 @@ class _LibraryScreenState extends State<LibraryScreen> {
             PlaylistScreen.server(id),
           ),
           ['liked'] => () => push(context, const PlaylistScreen.liked()),
-          _ => () => app.play(p.songs, from: p.title),
+          _ => () => app.play(p.songs, from: p.title, source: p.key),
         },
         artId: p.coverArt,
         liked: p.key == 'liked',
+        played: app.playedAt(p.key),
         dlKey: p.key,
       ),
   ];
@@ -106,10 +115,10 @@ class _LibraryScreenState extends State<LibraryScreen> {
     final List<List<Object>> r;
     try {
       r = await Future.wait<List<Object>>([
-        api.playlists(),
-        api.albums('alphabeticalByName', size: 500),
-        api.artists(),
-        api.stations().catchError((Object _) => <Station>[]),
+        api.playlists(kept: true),
+        api.albums('alphabeticalByName', size: 500, kept: true),
+        api.artists(kept: true),
+        api.stations(kept: true).catchError((Object _) => <Station>[]),
       ]);
     } on SubsonicError {
       if (app.packs.isEmpty) rethrow;
@@ -129,6 +138,7 @@ class _LibraryScreenState extends State<LibraryScreen> {
         () => push(context, const PlaylistScreen.liked()),
         pinned: true,
         liked: true,
+        played: app.playedAt('liked'),
         dlKey: 'liked',
       ),
       for (final p in playlists)
@@ -139,6 +149,7 @@ class _LibraryScreenState extends State<LibraryScreen> {
           'Playlist · ${p.songCount} ${p.songCount == 1 ? 'song' : 'songs'}',
           () => _openPlaylist(PlaylistScreen.server(p.id)),
           artId: p.coverArt,
+          played: app.playedAt('playlist:${p.id}'),
           dlKey: 'playlist:${p.id}',
         ),
       for (final s in stations)
@@ -148,7 +159,19 @@ class _LibraryScreenState extends State<LibraryScreen> {
           s.name,
           'Live radio',
           () => app.playStation(s, stations),
+          played: app.playedAt('station:${s.id}'),
           radio: true,
+        ),
+      // UNWIRED: the mixes and tuned radios are the sample ones of the home.
+      for (final m in mixes)
+        _Item(
+          i++,
+          m.radio ? _Kind.radio : _Kind.playlist,
+          m.name,
+          '${m.eyebrow} · ${m.who}',
+          () => push(context, PlaylistScreen.mix(m)),
+          mix: m,
+          played: app.playedAt('mix:${m.id}'),
         ),
       for (final a in albums)
         _Item(
@@ -203,9 +226,8 @@ class _LibraryScreenState extends State<LibraryScreen> {
         : b == null
         ? -1
         : b.compareTo(a);
-    // UNWIRED: "Recently played" orders albums (the server's date and this
-    // device's history) and artists (this device's history); playlists and
-    // stations have no play date anywhere and keep the server order after.
+    // ponytail: only albums have a play date on the server; the rest is
+    // dated by this device's history, so plays made elsewhere don't count.
     list.sort((a, b) {
       final c = switch (_sort) {
         0 => later(a.played, b.played),
@@ -476,7 +498,26 @@ class _Tile extends StatelessWidget {
     final radius = grid ? (round ? 100.0 : 8.0) : (round ? 30.0 : 6.0);
     final iconSize = grid ? 48.0 : 24.0;
     final Widget art;
-    if (it.liked) {
+    final mix = it.mix;
+    if (mix != null) {
+      art = ColoredBox(
+        color: mix.bg,
+        child: Center(
+          child: mix.n != null
+              ? Text(
+                  mix.n!,
+                  style: ts(
+                    iconSize,
+                    800,
+                    display: true,
+                    height: 1,
+                    color: mix.ink,
+                  ),
+                )
+              : Icon(mix.icon, size: iconSize + 2, color: mix.ink),
+        ),
+      );
+    } else if (it.liked) {
       art = ColoredBox(
         color: t.ac,
         child: Center(

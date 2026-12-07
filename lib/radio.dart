@@ -84,7 +84,7 @@ class RadioScreen extends StatefulWidget {
   State<RadioScreen> createState() => _RadioScreenState();
 }
 
-class _RadioScreenState extends State<RadioScreen> {
+class _RadioScreenState extends State<RadioScreen> with Refresh {
   List<_Seed> _seeds = [];
   // UNWIRED: discovery level and energy have no server counterpart.
   int _discovery = 2;
@@ -95,7 +95,10 @@ class _RadioScreenState extends State<RadioScreen> {
   String _grabbed = '';
   late Future<List<Station>> _stations = _loadStations();
 
-  Future<List<Station>> _loadStations() => app.api!.stations();
+  Future<List<Station>> _loadStations() => app.api!.stations(kept: true);
+
+  @override
+  void reload() => _stations = _loadStations();
 
   bool get _outside => app.flag('radioOutside', true);
 

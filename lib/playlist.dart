@@ -107,8 +107,12 @@ class _Body extends StatelessWidget {
 
   bool get _active => app.live == null && app.from == data.title;
 
-  Future<void> _play({int index = 0}) =>
-      app.play(data.songs, index: index, from: data.title);
+  Future<void> _play({int index = 0}) => app.play(
+    data.songs,
+    index: index,
+    from: data.title,
+    source: data.pack.key,
+  );
 
   Widget _tile(UT t) {
     final m = mix;

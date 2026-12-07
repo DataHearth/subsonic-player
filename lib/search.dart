@@ -62,9 +62,13 @@ class SearchScreen extends StatefulWidget {
   State<SearchScreen> createState() => _SearchScreenState();
 }
 
-class _SearchScreenState extends State<SearchScreen> {
+class _SearchScreenState extends State<SearchScreen> with Refresh {
   final _ctl = TextEditingController();
-  late final Future<List<Genre>> _genres = app.api!.genres();
+  late Future<List<Genre>> _genres = app.api!.genres(kept: true);
+
+  @override
+  void reload() => _genres = app.api!.genres(kept: true);
+
   late List<_Hit> _recents = _loadRecents();
   Timer? _debounce;
   int _scope = 0;
@@ -351,7 +355,7 @@ class _SearchScreenState extends State<SearchScreen> {
       builder: (context, snap) {
         final genres = [
           for (final g in snap.data ?? const <Genre>[])
-            if (g.name.isNotEmpty) g,
+            if (g.name.isNotEmpty) g.name,
         ];
         if (genres.isEmpty) {
           return SliverToBoxAdapter(
@@ -379,10 +383,10 @@ class _SearchScreenState extends State<SearchScreen> {
             ),
             itemCount: genres.length,
             itemBuilder: (context, i) => _GenreTile(
-              genres[i].name,
-              _tilePalette[genres[i].name.codeUnits.fold(0, (a, b) => a + b) %
+              genres[i],
+              _tilePalette[genres[i].codeUnits.fold(0, (a, b) => a + b) %
                   _tilePalette.length],
-              () => _pickGenre(genres[i].name),
+              () => _pickGenre(genres[i]),
             ),
           ),
         );

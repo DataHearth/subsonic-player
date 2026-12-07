@@ -250,7 +250,8 @@ mixin Offline on ChangeNotifier {
 
   File get _history => File('${_support.path}/history.jsonl');
 
-  /// When the album or artist [id] of the server in use was last played here.
+  /// When the album, artist, playlist (pack key) or `station:<id>` [id] of
+  /// the server in use was last played here.
   DateTime? playedAt(String? id) => _lastPlayed['${api?.base} $id'];
 
   // ponytail: the whole file is read at start to count it; keep a summary
@@ -268,24 +269,35 @@ mixin Offline on ChangeNotifier {
 
   void _count(Json j) {
     final at = DateTime.fromMillisecondsSinceEpoch(j['at'] as int);
-    plays++;
-    playsSince ??= at;
-    for (final k in const ['albumId', 'artistId']) {
+    // A station line has no song: it dates the station without being a play.
+    if (j['id'] != null) {
+      plays++;
+      playsSince ??= at;
+    }
+    for (final k in const ['albumId', 'artistId', 'source']) {
       if (j[k] != null) _lastPlayed['${j['base']} ${j[k]}'] = at;
     }
   }
 
-  void recordPlay(Song s) {
+  void recordPlay(Song s, {String? source}) => _record({
+    'id': s.id,
+    'title': s.title,
+    'artist': s.artist,
+    'album': s.album,
+    'albumId': ?s.albumId,
+    'artistId': ?s.artistId,
+    'source': ?source,
+  });
+
+  void recordStation(Station s) =>
+      _record({'title': s.name, 'source': 'station:${s.id}'});
+
+  void _record(Json what) {
     if (kIsWeb || api == null) return;
     final j = {
       'at': DateTime.now().millisecondsSinceEpoch,
       'base': api!.base,
-      'id': s.id,
-      'title': s.title,
-      'artist': s.artist,
-      'album': s.album,
-      'albumId': ?s.albumId,
-      'artistId': ?s.artistId,
+      ...what,
     };
     _history.writeAsStringSync('${jsonEncode(j)}\n', mode: FileMode.append);
     _count(j);

@@ -69,11 +69,13 @@ class _Trust extends HttpOverrides {
 
 class AppState extends ChangeNotifier with Offline {
   late final SharedPreferences prefs;
-  static final _android =
+
+  /// just_audio only has an equalizer on Android.
+  static final hasEq =
       !kIsWeb && defaultTargetPlatform == TargetPlatform.android;
   final _eq = AndroidEqualizer();
   late final player = AudioPlayer(
-    audioPipeline: _android ? AudioPipeline(androidAudioEffects: [_eq]) : null,
+    audioPipeline: hasEq ? AudioPipeline(androidAudioEffects: [_eq]) : null,
   );
 
   @override
@@ -101,7 +103,7 @@ class AppState extends ChangeNotifier with Offline {
 
   String sleepLabel = 'Off';
   Timer? _sleep;
-  String? _scrobbled;
+  String? _scrobbled, _playedFrom;
 
   Future<void> init() async {
     prefs = await SharedPreferences.getInstance();
@@ -126,6 +128,7 @@ class AppState extends ChangeNotifier with Offline {
             0,
             servers.length - 1,
           )];
+      _keepAnswers();
     }
     try {
       final net = Connectivity();
@@ -194,9 +197,8 @@ class AppState extends ChangeNotifier with Offline {
     for (final g in str('eqGains', '0,0,0,0,0').split(',')) int.parse(g),
   ];
 
-  // UNWIRED: Android only; the other platforms' backends have no equalizer.
   Future<void> applyEq() async {
-    if (!_android) return;
+    if (!hasEq) return;
     await _eq.setEnabled(flag('eqOn', true));
     // Completes on the first load: only the platform knows its bands.
     final device = await _eq.parameters;
@@ -249,10 +251,27 @@ class AppState extends ChangeNotifier with Offline {
 
   Future<void> switchServer(Subsonic server) => _use(server);
 
+  /// Moves when the server has newer lists than the ones kept from the last
+  /// run, which the screens showed while waiting; see [Subsonic.call].
+  final fresh = ValueNotifier(0);
+
+  void _keepAnswers() {
+    if (kIsWeb) return;
+    api
+      ?..keep = (cacheDir('answers')..createSync(recursive: true))
+      ..onFresh = () => fresh.value++;
+  }
+
   /// Forgets the server in use and what was downloaded from it, then moves
   /// to another saved server, or to the sign-in screen when none is left.
   Future<void> signOut() async {
     removeAllDownloads();
+    final kept = api?.keep;
+    if (kept != null) {
+      for (final f in kept.listSync().whereType<File>()) {
+        if (f.uri.pathSegments.last.startsWith(api!.keptPrefix)) f.deleteSync();
+      }
+    }
     servers = [...servers.where((s) => s != api)];
     await _use(servers.firstOrNull);
   }
@@ -264,6 +283,7 @@ class AppState extends ChangeNotifier with Offline {
     queue = [];
     live = null;
     api = server;
+    _keepAnswers();
     for (var i = 0; i < tabNavs.length; i++) {
       tabNavs[i] = GlobalKey<NavigatorState>();
     }
@@ -374,8 +394,16 @@ class AppState extends ChangeNotifier with Offline {
   ImageProvider cover(String art, int size) =>
       coverImage(api!.coverUrl(art, size), '${api!.base} $art $size');
 
-  Future<void> play(List<Song> songs, {int index = 0, String from = ''}) async {
+  /// [source] is the playlist the songs come from (a pack key), so the
+  /// library can tell when it was last played.
+  Future<void> play(
+    List<Song> songs, {
+    int index = 0,
+    String from = '',
+    String? source,
+  }) async {
     if (songs.isEmpty || api == null) return;
+    _playedFrom = source;
     live = null;
     queue = [...songs];
     this.index = index.clamp(0, songs.length - 1);
@@ -397,8 +425,19 @@ class AppState extends ChangeNotifier with Offline {
     }
   }
 
+  Future<void> playAlbum(String id) async {
+    try {
+      final a = pack('album:$id')?.data ?? (await api!.album(id)).json;
+      final album = Album.fromJson(a);
+      await play(album.songs, from: album.name);
+    } on SubsonicError catch (e) {
+      toast('Can’t play this: $e');
+    }
+  }
+
   Future<void> playStation(Station station, [List<Station>? among]) async {
     live = station;
+    recordStation(station);
     _liveSet = among ?? [station];
     artColor = null;
     _applyGain();
@@ -595,7 +634,7 @@ class AppState extends ChangeNotifier with Offline {
     if (_scrobbled == song.id || song.duration == 0) return;
     if (position.inSeconds * 2 >= song.duration) {
       _scrobbled = song.id;
-      recordPlay(song);
+      recordPlay(song, source: _playedFrom);
       if (flag('scrobble')) api?.scrobble(song.id).ignore();
     }
   }

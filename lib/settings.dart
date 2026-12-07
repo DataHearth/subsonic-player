@@ -94,10 +94,7 @@ class SettingsScreen extends StatelessWidget {
           ),
           _Toggle('Colours from artwork', 'dynamic', fallback: true),
         ]),
-        // UNWIRED: the gapless switch is stored and nothing reads it; the
-        // player has no other way to play a queue than gapless.
         _Group('Playback', [
-          _Toggle('Gapless playback', 'gapless', fallback: true),
           _Toggle(
             'Volume normalisation',
             'normalize',
@@ -106,7 +103,11 @@ class SettingsScreen extends StatelessWidget {
           ),
           _NavRow(
             'Equalizer',
-            value: app.flag('eqOn', true) ? app.str('eqPreset', 'Flat') : 'Off',
+            value: !AppState.hasEq
+                ? 'Android only'
+                : app.flag('eqOn', true)
+                ? app.str('eqPreset', 'Flat')
+                : 'Off',
             onTap: () => showEqSheet(context),
           ),
           _NavRow(

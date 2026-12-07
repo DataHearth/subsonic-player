@@ -585,6 +585,27 @@ class _EqBarsState extends State<EqBars> with SingleTickerProviderStateMixin {
   );
 }
 
+/// Loads again when the server has newer lists than the kept ones the
+/// screen opened with.
+mixin Refresh<T extends StatefulWidget> on State<T> {
+  /// Starts the requests again; runs inside `setState`.
+  void reload();
+
+  void _fresh() => setState(reload);
+
+  @override
+  void initState() {
+    super.initState();
+    app.fresh.addListener(_fresh);
+  }
+
+  @override
+  void dispose() {
+    app.fresh.removeListener(_fresh);
+    super.dispose();
+  }
+}
+
 /// Spinner, then [builder]; a plain message when the request fails.
 class Loader<T> extends StatelessWidget {
   const Loader({super.key, required this.future, required this.builder});
