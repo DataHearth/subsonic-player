@@ -158,8 +158,6 @@ class AppState extends ChangeNotifier with Offline {
       _keepAnswers();
       unawaited(loadEngine());
     }
-    // An engine that came or went since the kept answer shows at once.
-    fresh.addListener(() => unawaited(loadEngine()));
     try {
       final net = Connectivity();
       _network(await net.checkConnectivity());
@@ -282,8 +280,10 @@ class AppState extends ChangeNotifier with Offline {
   Future<void> switchServer(Subsonic server) => _use(server);
 
   /// Moves when the server has newer lists than the ones kept from the last
-  /// run, which the screens showed while waiting; see [Subsonic.call].
-  final fresh = ValueNotifier(0);
+  /// run, which the screens showed while waiting; see [Subsonic.call]. The
+  /// engine is asked again too: one that came or went shows at once.
+  late final fresh = ValueNotifier(0)
+    ..addListener(() => unawaited(loadEngine()));
 
   void _keepAnswers() {
     if (kIsWeb) return;

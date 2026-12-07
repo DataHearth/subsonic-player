@@ -74,6 +74,14 @@ Future<void> _pump(WidgetTester tester, Widget screen) async {
   await tester.pumpAndSettle();
 }
 
+/// Builds every row of a lazy list such as the settings page.
+void _tall(WidgetTester tester) {
+  tester.view
+    ..physicalSize = const Size(800, 4000)
+    ..devicePixelRatio = 1;
+  addTearDown(tester.view.reset);
+}
+
 /// The top-level declarations of a Dart file, each with the comments and
 /// annotations above it.
 List<(int, List<String>)> _declarations(List<String> lines) {
@@ -169,24 +177,100 @@ void main() {
     expect(find.text('Made for you'), findsOneWidget);
   });
 
+  const engineRows = [
+    'RECOMMENDATIONS',
+    'Engine',
+    'Learn from what I play',
+    'Learn from tracks I skip',
+    'Use my favourites and ratings',
+    'Suggest music outside my library',
+    'DEVICES',
+    'Cast and connected devices',
+    'Let my other devices control this one',
+    'PROFILES',
+    'Current profile',
+  ];
+
   testWidgets(
     'settings without an engine has no Recommendations, Devices or Current profile row',
     (tester) async {
+      _tall(tester);
       await _pump(tester, const SettingsScreen());
-      for (final row in [
-        'RECOMMENDATIONS',
-        'Engine',
-        'Learn from what I play',
-        'Suggest music outside my library',
-        'DEVICES',
-        'Cast and connected devices',
-        'PROFILES',
-        'Current profile',
-      ]) {
+      expect(find.text('Undertone'), findsOneWidget, reason: 'all rows built');
+      for (final row in engineRows) {
         expect(find.text(row), findsNothing, reason: row);
       }
-      await tester.scrollUntilVisible(find.text('Listening history'), 200);
+      expect(find.text('HISTORY'), findsOneWidget);
       expect(find.text('Listening history'), findsOneWidget);
+    },
+  );
+
+  testWidgets('settings with an engine shows the rows of its features', (
+    tester,
+  ) async {
+    app.engine = _engine({'preferences', 'outside', 'devices', 'profiles'});
+    _tall(tester);
+    await _pump(tester, const SettingsScreen());
+    for (final row in engineRows) {
+      expect(find.text(row), findsOneWidget, reason: row);
+    }
+    expect(find.text('HISTORY'), findsNothing);
+    expect(find.text('Listening history'), findsOneWidget);
+  });
+
+  test(
+    'an engine gone since the last run shows from the kept answer, then goes',
+    () async {
+      final dir = Directory.systemTemp.createTempSync();
+      addTearDown(() => dir.deleteSync(recursive: true));
+      var extensions = ['formPost', 'undertone'];
+      Subsonic open() =>
+          Subsonic(
+              base: 'https://music.example.org',
+              user: 'ann',
+              password: 'sesame',
+              client: MockClient((req) async {
+                final method = req.url.path
+                    .replaceFirst('/rest/', '')
+                    .replaceFirst(RegExp(r'\.view$'), '');
+                final answer = switch (method) {
+                  'getOpenSubsonicExtensions' => _ok({
+                    'openSubsonicExtensions': [
+                      for (final name in extensions)
+                        {
+                          'name': name,
+                          'versions': [1],
+                        },
+                    ],
+                  }),
+                  'undertone/getFeatures' => _ok({
+                    'features': _stepOne.toList(),
+                  }),
+                  'undertone/getPreferences' => _ok({
+                    'preferences': {'enabled': true},
+                  }),
+                  _ => _ok({}),
+                };
+                return http.Response(jsonEncode(answer), 200);
+              }),
+            )
+            ..keep = dir
+            // As the app wires every server it uses.
+            ..onFresh = () => app.fresh.value++;
+
+      app.api = open();
+      await app.loadEngine();
+      expect(app.has('mixes'), isTrue);
+
+      extensions = ['formPost'];
+      app
+        ..api = open()
+        ..engine = null;
+      await app.loadEngine();
+      expect(app.has('mixes'), isTrue, reason: 'the kept answer comes first');
+      await pumpEventQueue();
+      expect(app.has('mixes'), isFalse, reason: 'the fresh answer has none');
+      expect(app.engine, isNull);
     },
   );
 
