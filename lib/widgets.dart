@@ -618,6 +618,11 @@ class _EqBarsState extends State<EqBars> with SingleTickerProviderStateMixin {
 /// screen opened with.
 mixin Refresh<T extends StatefulWidget> on State<T> {
   /// Starts the requests again; runs inside `setState`.
+  ///
+  /// A future started here must be marked with `ignore()`: offline, it fails
+  /// at once with the check that called for the reload, before the next
+  /// build gives it to a builder, and Dart reports an error nobody listens
+  /// to yet as uncaught. The builder still gets the error.
   void reload();
 
   void _fresh() => setState(reload);

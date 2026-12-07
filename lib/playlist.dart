@@ -65,7 +65,7 @@ class _PlaylistScreenState extends State<PlaylistScreen> with Refresh {
   /// A daily mix opens on its kept songs, which can be yesterday's.
   @override
   void reload() {
-    if (widget.serverMix != null) _data = _load();
+    if (widget.serverMix != null) _data = _load()..ignore();
   }
 
   Future<_Data> _load() async {

@@ -75,7 +75,7 @@ class _LibraryScreenState extends State<LibraryScreen> with Refresh {
   late Future<List<_Item>> _items = _load();
 
   @override
-  void reload() => _items = _load();
+  void reload() => _items = _load()..ignore();
 
   /// What of the engine the list was loaded with: the engine is known only
   /// after the screen opens, can come or go while it is open, and makes new

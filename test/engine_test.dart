@@ -83,6 +83,10 @@ class _Engine {
   /// When set, getPreferences answers what it read only once this completes.
   Future<void>? slowPreferences;
 
+  /// When set, the next getMixes answers what it read only once this
+  /// completes.
+  Future<void>? slowMixes;
+
   Subsonic run(Directory keep, {void Function()? onFresh}) =>
       Subsonic(
           base: 'https://music.example.org',
@@ -102,6 +106,13 @@ class _Engine {
             }
             final read = {...prefs};
             if (method == 'undertone/getPreferences') await slowPreferences;
+            if (method == 'undertone/getMixes') {
+              final slow = slowMixes;
+              slowMixes = null;
+              await slow;
+            }
+            // Mixes are made for a level: their name says which.
+            final level = 'level ${read['discovery']}';
             final answer = switch (method) {
               'getOpenSubsonicExtensions' => _extensions(['undertone']),
               'undertone/getFeatures' => _ok({
@@ -109,6 +120,22 @@ class _Engine {
               }),
               'undertone/getPreferences' ||
               'undertone/setPreferences' => _ok({'preferences': read}),
+              'undertone/getMixes' => _ok({
+                'mixes': {
+                  'mix': [
+                    {'id': 'daily-1', 'name': level},
+                  ],
+                },
+              }),
+              'undertone/getMix' => _ok({
+                'mix': {
+                  'id': 'daily-1',
+                  'name': level,
+                  'song': [
+                    {'id': 's1', 'title': level},
+                  ],
+                },
+              }),
               _ => _failed(70, 'Not found'),
             };
             return http.Response(jsonEncode(answer), 200);
@@ -385,5 +412,50 @@ void main() {
         expect(next.discovery, 3);
       },
     );
+
+    test('a new level gives its mixes at once', () async {
+      final engine = _Engine();
+      final first = engine.run(dir);
+      await first.mixes();
+      await first.mix('daily-1');
+
+      var fresh = 0;
+      final second = engine.run(dir, onFresh: () => fresh++);
+      expect((await second.mixes()).single.name, 'level 2');
+      expect((await second.mix('daily-1')).$1.name, 'level 2');
+      await pumpEventQueue();
+      expect(fresh, 0, reason: 'the server still says level 2');
+
+      await second.setPreferences(discovery: 4);
+      expect((await second.mixes()).single.name, 'level 4');
+      final (mix, songs) = await second.mix('daily-1');
+      expect(mix.name, 'level 4');
+      expect(songs.single.title, 'level 4');
+
+      engine.online = false;
+      final offline = engine.run(dir);
+      expect((await offline.mixes()).single.name, 'level 4');
+      expect((await offline.mix('daily-1')).$1.name, 'level 4');
+    });
+
+    test('a mixes check sent before a level change keeps nothing', () async {
+      final engine = _Engine();
+      await engine.run(dir).mixes();
+
+      final slow = Completer<void>();
+      engine.slowMixes = slow.future;
+      var fresh = 0;
+      final second = engine.run(dir, onFresh: () => fresh++);
+      expect((await second.mixes()).single.name, 'level 2');
+      await second.setPreferences(discovery: 4);
+      final after = second.mixes();
+      slow.complete();
+      expect((await after).single.name, 'level 4');
+      await pumpEventQueue();
+      expect(fresh, 0, reason: 'the stale check is not news');
+
+      engine.online = false;
+      expect((await engine.run(dir).mixes()).single.name, 'level 4');
+    });
   });
 }

@@ -34,7 +34,7 @@ class _HomeScreenState extends State<HomeScreen> with Refresh {
 
   @override
   void reload() {
-    _recent = _recentAlbums();
+    _recent = _recentAlbums()..ignore();
     _mixes = null;
     _rediscovered = null;
   }

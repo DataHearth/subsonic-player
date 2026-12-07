@@ -1,4 +1,5 @@
 import 'dart:convert';
+import 'dart:io';
 
 import 'package:flutter_test/flutter_test.dart';
 import 'package:http/http.dart' as http;
@@ -8,6 +9,7 @@ import 'package:shared_preferences/shared_preferences.dart';
 import 'package:subsonic_player/app.dart';
 import 'package:subsonic_player/home.dart';
 import 'package:subsonic_player/library.dart';
+import 'package:subsonic_player/playlist.dart';
 import 'package:subsonic_player/subsonic.dart';
 import 'package:subsonic_player/theme.dart';
 import 'package:subsonic_player/widgets.dart';
@@ -76,50 +78,114 @@ final _mix = _ok({
   },
 });
 
-/// A server with the engine of step one; [answers] replace the engine's
-/// default answers by method name. Every request lands in [asked].
+/// Every request a fake server got.
 final asked = <Uri>[];
 
+String _method(Uri u) =>
+    u.path.replaceFirst('/rest/', '').replaceFirst(RegExp(r'\.view$'), '');
+
+Json _default(Uri url) => switch (_method(url)) {
+  'getAlbumList2' => _albums([_keeper]),
+  'getPlaylists' => _ok({
+    'playlists': {'playlist': <Json>[]},
+  }),
+  'getArtists' => _ok({
+    'artists': {'index': <Json>[]},
+  }),
+  'getInternetRadioStations' => _ok({
+    'internetRadioStations': {'internetRadioStation': <Json>[]},
+  }),
+  'undertone/getMixes' => _twoMixes,
+  'undertone/getMix' => _mix,
+  'undertone/getRediscover' => _albums([_walls]),
+  'undertone/setPreferences' => _ok({
+    'preferences': {
+      'enabled': true,
+      'discovery': int.parse(url.queryParameters['discovery']!),
+    },
+  }),
+  _ => _failed('Not found'),
+};
+
+/// A server with the engine of step one; [answers] replace the engine's
+/// default answers by method name.
 Subsonic _server([Map<String, Json> answers = const {}]) => Subsonic(
   base: 'https://music.example.org',
   user: 'ann',
   password: 'sesame',
   client: MockClient((req) async {
     asked.add(req.url);
-    final method = req.url.path
-        .replaceFirst('/rest/', '')
-        .replaceFirst(RegExp(r'\.view$'), '');
-    final answer =
-        answers[method] ??
-        switch (method) {
-          'getAlbumList2' => _albums([_keeper]),
-          'getPlaylists' => _ok({
-            'playlists': {'playlist': <Json>[]},
-          }),
-          'getArtists' => _ok({
-            'artists': {'index': <Json>[]},
-          }),
-          'getInternetRadioStations' => _ok({
-            'internetRadioStations': {'internetRadioStation': <Json>[]},
-          }),
-          'undertone/getMixes' => _twoMixes,
-          'undertone/getMix' => _mix,
-          'undertone/getRediscover' => _albums([_walls]),
-          'undertone/setPreferences' => _ok({
-            'preferences': {
-              'enabled': true,
-              'discovery': int.parse(req.url.queryParameters['discovery']!),
-            },
-          }),
-          _ => _failed('Not found'),
-        };
+    final answer = answers[_method(req.url)] ?? _default(req.url);
     return http.Response(jsonEncode(answer), 200);
   }),
 );
 
-Iterable<String> _methods() => asked.map(
-  (u) => u.path.replaceFirst('/rest/', '').replaceFirst(RegExp(r'\.view$'), ''),
-);
+/// An engine whose mix is made for its discovery level, reached by runs of
+/// the app that keep their answers in [dir], wired as the app wires them.
+class _KeptEngine {
+  _KeptEngine(this.dir);
+  final Directory dir;
+  var online = true;
+  var discovery = 2;
+
+  Subsonic run() =>
+      Subsonic(
+          base: 'https://music.example.org',
+          user: 'ann',
+          password: 'sesame',
+          client: MockClient((req) async {
+            if (!online) throw http.ClientException('offline');
+            asked.add(req.url);
+            final method = _method(req.url);
+            if (method == 'undertone/setPreferences') {
+              discovery = int.parse(req.url.queryParameters['discovery']!);
+            }
+            final level = 'Level $discovery';
+            final answer = switch (method) {
+              'getOpenSubsonicExtensions' => _ok({
+                'openSubsonicExtensions': [
+                  {
+                    'name': 'undertone',
+                    'versions': [1],
+                  },
+                ],
+              }),
+              'undertone/getFeatures' => _ok({'features': _stepOne.toList()}),
+              'undertone/getPreferences' => _ok({
+                'preferences': {'enabled': true, 'discovery': discovery},
+              }),
+              'undertone/getMixes' => _ok({
+                'mixes': {
+                  'mix': [
+                    {
+                      'id': 'daily-1',
+                      'name': level,
+                      'subtitle': 'Made at $level',
+                      'songCount': 1,
+                    },
+                  ],
+                },
+              }),
+              'undertone/getMix' => _ok({
+                'mix': {
+                  'id': 'daily-1',
+                  'name': level,
+                  'subtitle': 'Made at $level',
+                  'song': [
+                    {'id': 's$discovery', 'title': 'Song of $level'},
+                  ],
+                },
+              }),
+              _ => _default(req.url),
+            };
+            return http.Response(jsonEncode(answer), 200);
+          }),
+        )
+        ..keep = dir
+        ..onFresh = () => app.fresh.value++;
+}
+
+Iterable<String> _methods() => asked.map(_method);
 
 const _stepOne = {
   'mixes',
@@ -273,5 +339,73 @@ void main() {
     expect(find.text('Keeper'), findsOneWidget);
     expect(find.text('Power Metal'), findsNothing);
     expect(_methods(), isNot(contains('undertone/getMixes')));
+  });
+
+  group('with kept answers', () {
+    late Directory dir;
+    setUp(() => dir = Directory.systemTemp.createTempSync('undertone-test'));
+    tearDown(() => dir.deleteSync(recursive: true));
+
+    /// One run of the app on [engine]: a new client, as at start.
+    Future<void> start(
+      WidgetTester tester,
+      _KeptEngine engine,
+      Widget screen,
+    ) async {
+      await tester.pumpWidget(const SizedBox());
+      app
+        ..api = engine.run()
+        ..engine = _engine(discovery: engine.discovery);
+      await _pump(tester, screen);
+    }
+
+    testWidgets('a new level shows its mixes right after the start', (
+      tester,
+    ) async {
+      final engine = _KeptEngine(dir);
+      await start(tester, engine, const HomeScreen());
+      expect(find.text('Level 2'), findsOneWidget);
+
+      // The next run opens on the kept mixes, and the user changes the level
+      // while the check behind them is still the latest answer.
+      await start(tester, engine, const HomeScreen());
+      expect(find.text('Level 2'), findsOneWidget);
+      await tester.tap(_tap('Uncharted'));
+      await tester.pumpAndSettle();
+      expect(find.text('Level 4'), findsOneWidget);
+      expect(find.text('Level 2'), findsNothing);
+      await tester.pump(const Duration(seconds: 6));
+    });
+
+    testWidgets('offline with kept answers, engine sections end and hide', (
+      tester,
+    ) async {
+      final engine = _KeptEngine(dir);
+      await start(tester, engine, const HomeScreen());
+      await tester.tap(find.text('Level 2'));
+      await tester.pumpAndSettle();
+      expect(find.text('Song of Level 2'), findsOneWidget);
+
+      // The kept answers come first; the checks behind them cannot reach
+      // the server, and the screens ask again. _pump settles, so a spinner
+      // that never ends fails it, as does an error no builder hears.
+      engine.online = false;
+      await start(tester, engine, const HomeScreen());
+      expect(find.byType(CircularProgressIndicator), findsNothing);
+      expect(find.byType(SnackBar), findsNothing);
+      expect(find.text('Discovery'), findsOneWidget);
+      expect(find.text('Made for you'), findsNothing);
+      expect(find.text('Rediscover'), findsNothing);
+
+      await start(
+        tester,
+        engine,
+        PlaylistScreen.serverMix(ServerMix.fromJson({'id': 'daily-1'})),
+      );
+      expect(find.byType(CircularProgressIndicator), findsNothing);
+      expect(find.byType(SnackBar), findsNothing);
+      expect(find.textContaining('Can’t reach the server'), findsOneWidget);
+      await tester.pump(const Duration(seconds: 6));
+    });
   });
 }

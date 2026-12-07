@@ -382,11 +382,26 @@ class Subsonic {
     return Future.value(was);
   }
 
+  /// The key starts with [method] and a space; see [_forgetEngineAnswers].
   (String, File)? _kept(String method, Map<String, Object?> params) {
     final dir = keep;
     if (dir == null) return null;
-    final key = md5.convert(utf8.encode('$method $params')).toString();
-    return (key, File('${dir.path}/$keptPrefix-$key.json'));
+    final key = '$method $params';
+    final name = md5.convert(utf8.encode(key));
+    return (key, File('${dir.path}/$keptPrefix-$name.json'));
+  }
+
+  /// The engine makes its answers from the preferences: after a change, the
+  /// next ask of this run goes to the server instead of returning a check
+  /// made before it, and that check keeps nothing when it lands.
+  void _forgetEngineAnswers() {
+    for (final key in [..._checking.keys]) {
+      if (key.startsWith('undertone/') &&
+          !key.startsWith('undertone/getFeatures ')) {
+        _checking.remove(key);
+        _replaced.update(key, (n) => n + 1, ifAbsent: () => 1);
+      }
+    }
   }
 
   /// Makes [answer] what a kept [method] answers from now on, for a call
@@ -737,6 +752,7 @@ class Subsonic {
       'learnFavourites': learnFavourites,
       'discovery': discovery,
     });
+    _forgetEngineAnswers();
     // Both answer the same payload. Without this the next run starts from
     // the kept preferences of before the change, offline for as long as the
     // server is out of reach.
