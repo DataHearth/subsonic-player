@@ -112,11 +112,11 @@ class QueueScreen extends StatelessWidget {
                         color: tint.chip,
                         borderRadius: BorderRadius.circular(12),
                       ),
-                      // UNWIRED: the canvas promises "Radio will keep going
-                      // with similar music"; nothing is queued automatically.
                       child: Text(
                         live
                             ? 'The queue is not used while a radio station plays.'
+                            : app.has('continuation')
+                            ? 'Nothing else queued. Radio will keep going with similar music.'
                             : 'Nothing else queued.',
                         textAlign: TextAlign.center,
                         style: ts(14, 400, height: 1.45, color: tint.ink2),
@@ -142,6 +142,8 @@ class QueueScreen extends StatelessWidget {
 
   Widget _row(BuildContext context, Tint tint, Song song) {
     final at = app.queue.indexOf(song);
+    final why = app.has('continuation');
+    final reason = why ? song.reason : null;
     return ClipRRect(
       key: ValueKey('$at-${song.id}'),
       borderRadius: BorderRadius.circular(10),
@@ -186,9 +188,10 @@ class QueueScreen extends StatelessWidget {
                   minHeight: 64,
                   leading: Cover(song.coverArt, size: 48),
                   title: song.title,
-                  // UNWIRED: the canvas appends a per-track recommendation
-                  // reason and NEW badges here.
-                  sub: song.artist,
+                  sub: reason == null
+                      ? song.artist
+                      : '${song.artist} · $reason',
+                  isNew: why && song.isNew,
                   labelGap: 3,
                   color: tint.ink,
                   subColor: tint.ink2,

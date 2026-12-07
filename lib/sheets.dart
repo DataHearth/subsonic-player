@@ -67,15 +67,9 @@ class _SheetTitle extends StatelessWidget {
 }
 
 // UNWIRED: Key and Energy are made up, shown only behind
-// `app.has('analysis')`; the reasons too, in a sheet opened only behind
-// `app.has('continuation')`.
+// `app.has('analysis')`.
 const _whyKey = 'E minor';
 const _whyEnergy = 8;
-const _whyReasons = [
-  'You played this artist 41 times this month',
-  'Same pace as your last three picks',
-  'Part of today’s Speed & Steel mix',
-];
 
 Future<void> showWhySheet(BuildContext context) => showUtSheet(
   context,
@@ -142,7 +136,7 @@ Future<void> showWhySheet(BuildContext context) => showUtSheet(
           ],
         ),
         const SizedBox(height: 16),
-        for (final r in _whyReasons)
+        for (final r in [?song.reason])
           Padding(
             padding: const EdgeInsets.only(bottom: 10),
             child: Row(

@@ -52,6 +52,24 @@ class IconTap extends StatelessWidget {
   );
 }
 
+/// The canvas' badge of a track the user has never played.
+class NewBadge extends StatelessWidget {
+  const NewBadge({super.key});
+
+  @override
+  Widget build(BuildContext context) {
+    final t = UT.of(context);
+    return Container(
+      padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
+      decoration: BoxDecoration(
+        color: t.ac,
+        borderRadius: BorderRadius.circular(4),
+      ),
+      child: Text('NEW', style: ts(10, 800, color: t.onAc, spacing: 0.5)),
+    );
+  }
+}
+
 /// A title over one line of detail, each cut with an ellipsis.
 class TwoLine extends StatelessWidget {
   const TwoLine(
@@ -64,6 +82,7 @@ class TwoLine extends StatelessWidget {
     this.color,
     this.subColor,
     this.downloaded = false,
+    this.isNew = false,
   });
   final String title, sub;
   final double size, gap;
@@ -73,6 +92,9 @@ class TwoLine extends StatelessWidget {
   /// Leads the second line with the canvas' "Downloaded" badge.
   final bool downloaded;
 
+  /// Follows the title with a [NewBadge].
+  final bool isNew;
+
   @override
   Widget build(BuildContext context) {
     final t = UT.of(context);
@@ -80,11 +102,18 @@ class TwoLine extends StatelessWidget {
       mainAxisSize: MainAxisSize.min,
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        Text(
-          title,
-          maxLines: 1,
-          overflow: TextOverflow.ellipsis,
-          style: ts(size, weight, color: color ?? t.tx),
+        Row(
+          children: [
+            Flexible(
+              child: Text(
+                title,
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                style: ts(size, weight, color: color ?? t.tx),
+              ),
+            ),
+            if (isNew) ...[const SizedBox(width: 6), const NewBadge()],
+          ],
         ),
         SizedBox(height: gap),
         Row(
@@ -128,8 +157,9 @@ class MediaRow extends StatelessWidget {
     this.color,
     this.subColor,
     this.downloaded = false,
+    this.isNew = false,
   });
-  final bool downloaded;
+  final bool downloaded, isNew;
   final Widget leading;
   final String title, sub;
   final VoidCallback? onTap;
@@ -154,6 +184,7 @@ class MediaRow extends StatelessWidget {
               color: color,
               subColor: subColor,
               downloaded: downloaded,
+              isNew: isNew,
             ),
           ),
           ...trailing,

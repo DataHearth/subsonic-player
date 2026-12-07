@@ -363,7 +363,7 @@ class _NowPlayingScreenState extends State<NowPlayingScreen> {
           chip('${song.bpm} BPM'),
         ],
         const Spacer(),
-        if (app.has('continuation'))
+        if (app.has('continuation') && song.reason != null)
           Tap(
             onTap: () => showWhySheet(context),
             child: Container(
@@ -477,44 +477,65 @@ class _NowPlayingScreenState extends State<NowPlayingScreen> {
     );
   }
 
-  Widget _nextStrip(Tint tint, Song next) => Tap(
-    label: 'Up next: ${next.title} by ${next.artist}. Open queue',
-    onTap: () => pushRoot(context, const QueueScreen()),
-    child: Container(
-      padding: const EdgeInsets.fromLTRB(8, 8, 12, 8),
-      decoration: BoxDecoration(
-        color: tint.chip,
-        borderRadius: BorderRadius.circular(12),
-      ),
-      child: Row(
-        children: [
-          Cover(next.coverArt, size: 40),
-          const SizedBox(width: 12),
-          Expanded(
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Text(
-                  'UP NEXT',
-                  style: ts(11, 700, color: tint.ink2, spacing: 0.8),
-                ),
-                const SizedBox(height: 2),
-                // UNWIRED: the canvas adds a NEW badge and a "why" line here;
-                // both come from recommendation data the Subsonic API lacks.
-                Text(
-                  '${next.title} · ${next.artist}',
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
-                  style: ts(14, 600, color: tint.ink),
-                ),
-              ],
+  Widget _nextStrip(Tint tint, Song next) {
+    final why = app.has('continuation');
+    final reason = why ? next.reason : null;
+    return Tap(
+      label: 'Up next: ${next.title} by ${next.artist}. Open queue',
+      onTap: () => pushRoot(context, const QueueScreen()),
+      child: Container(
+        padding: const EdgeInsets.fromLTRB(8, 8, 12, 8),
+        decoration: BoxDecoration(
+          color: tint.chip,
+          borderRadius: BorderRadius.circular(12),
+        ),
+        child: Row(
+          children: [
+            Cover(next.coverArt, size: 40),
+            const SizedBox(width: 12),
+            Expanded(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(
+                    'UP NEXT',
+                    style: ts(11, 700, color: tint.ink2, spacing: 0.8),
+                  ),
+                  const SizedBox(height: 2),
+                  Row(
+                    children: [
+                      Flexible(
+                        child: Text(
+                          '${next.title} · ${next.artist}',
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: ts(14, 600, color: tint.ink),
+                        ),
+                      ),
+                      if (why && next.isNew) ...[
+                        const SizedBox(width: 6),
+                        const NewBadge(),
+                      ],
+                    ],
+                  ),
+                  if (reason != null) ...[
+                    const SizedBox(height: 2),
+                    Text(
+                      reason,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: ts(12, 400, color: tint.ink2),
+                    ),
+                  ],
+                ],
+              ),
             ),
-          ),
-          Icon(Icons.chevron_right_rounded, size: 18, color: tint.ink2),
-        ],
+            Icon(Icons.chevron_right_rounded, size: 18, color: tint.ink2),
+          ],
+        ),
       ),
-    ),
-  );
+    );
+  }
 
   Widget _bottomRow(BuildContext context, Tint tint, Color accent) {
     final live = app.live != null;

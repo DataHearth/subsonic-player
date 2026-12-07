@@ -187,17 +187,7 @@ class AppState extends ChangeNotifier with Offline {
     }
     loadPacks();
     if (flag('scanOnOpen')) api?.startScan().ignore();
-    player.currentIndexStream.listen((i) {
-      if (i == null || live != null) return;
-      if (i == index && _artFor == current?.coverArt) {
-        // The volume follows the track even when nothing else changed: an
-        // index left over from the previous queue can have reset it.
-        _applyGain();
-        return;
-      }
-      index = i;
-      _trackChanged();
-    });
+    player.currentIndexStream.listen(indexChanged);
     player.playingStream.listen((_) => notifyListeners());
     unawaited(applyEq());
     unawaited(trimCaches());
@@ -457,6 +447,7 @@ class AppState extends ChangeNotifier with Offline {
     if (songs.isEmpty || api == null) return;
     _playedFrom = source;
     live = null;
+    _continuedAfter = null;
     queue = [...songs];
     this.index = index.clamp(0, songs.length - 1);
     this.from = from;
@@ -648,7 +639,52 @@ class AppState extends ChangeNotifier with Offline {
     }
   }
 
+  /// The player moved to track [i] of the queue.
+  @visibleForTesting
+  void indexChanged(int? i) {
+    if (i == null || live != null) return;
+    if (i == index && _artFor == current?.coverArt) {
+      // The volume follows the track even when nothing else changed: an
+      // index left over from the previous queue can have reset it.
+      _applyGain();
+      return;
+    }
+    index = i;
+    _trackChanged();
+  }
+
   String? _artFor;
+
+  /// The last track of the queue when the engine was asked to continue it.
+  Song? _continuedAfter;
+
+  /// Appends the engine's continuation when the last track of the queue
+  /// starts, at most once per queue end. A failure or an empty answer leaves
+  /// the queue as it is.
+  Future<void> _continue() async {
+    final server = api;
+    final last = queue.lastOrNull;
+    if (server == null || live != null || !has('continuation')) return;
+    if (last == null || index != queue.length - 1) return;
+    if (identical(last, _continuedAfter)) return;
+    _continuedAfter = last;
+    final q = queue;
+    final List<Song> more;
+    try {
+      more = await server.continuation([
+        for (final s in q.skip(max(0, q.length - 50))) s.id,
+      ]);
+    } on SubsonicError {
+      return;
+    }
+    // The user played something else, or added to the end, meanwhile.
+    if (more.isEmpty || api != server || live != null) return;
+    if (!identical(queue, q) || !identical(q.lastOrNull, last)) return;
+    q.addAll(more);
+    notifyListeners();
+    await player.addAudioSources([for (final s in more) _source(s)]);
+    unawaited(_prefetch());
+  }
 
   void _trackChanged() {
     notifyListeners();
@@ -656,6 +692,7 @@ class AppState extends ChangeNotifier with Offline {
     final song = current;
     if (song == null) return;
     unawaited(_prefetch());
+    unawaited(_continue());
     if (flag('scrobble')) {
       api?.scrobble(song.id, submission: false).ignore();
     }

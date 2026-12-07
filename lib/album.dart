@@ -120,6 +120,7 @@ class _AlbumBody extends StatefulWidget {
 class _AlbumBodyState extends State<_AlbumBody> {
   Color? _art;
   Future<Artist>? _artist;
+  Future<List<Album>>? _similar;
 
   Album get album => widget.album;
 
@@ -287,56 +288,96 @@ class _AlbumBodyState extends State<_AlbumBody> {
               ],
             ),
           ),
-          if (_artist != null) _moreBy(context, t),
+          if (app.has('similarAlbums'))
+            _fansAlsoPlay(context, t)
+          else
+            _moreBy(context, t),
         ],
       ),
     );
   }
 
+  /// Falls back to [_moreBy] when the engine has no similar albums.
+  Widget _fansAlsoPlay(BuildContext context, UT t) =>
+      FutureBuilder<List<Album>>(
+        future: _similar ??= app.api!.similarAlbums(album.id),
+        builder: (context, snap) {
+          if (snap.connectionState != ConnectionState.done) {
+            return const SizedBox.shrink();
+          }
+          final similar = snap.data ?? const <Album>[];
+          if (snap.hasError || similar.isEmpty) return _moreBy(context, t);
+          return _albumRow(
+            context,
+            t,
+            'Fans also play',
+            similar,
+            byArtist: true,
+          );
+        },
+      );
+
   Widget _moreBy(BuildContext context, UT t) => FutureBuilder<Artist>(
     future: _artist,
-    builder: (context, snap) {
-      final others = [
-        for (final a in snap.data?.albums ?? const <Album>[])
-          if (a.id != album.id) a,
-      ];
-      if (others.isEmpty) return const SizedBox.shrink();
-      return Padding(
-        padding: const EdgeInsets.only(top: 20),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            Padding(
+    builder: (context, snap) =>
+        _albumRow(context, t, 'More by ${album.artist}', [
+          for (final a in snap.data?.albums ?? const <Album>[])
+            if (a.id != album.id) a,
+        ]),
+  );
+
+  Widget _albumRow(
+    BuildContext context,
+    UT t,
+    String title,
+    List<Album> albums, {
+    bool byArtist = false,
+  }) {
+    if (albums.isEmpty) return const SizedBox.shrink();
+    return Padding(
+      padding: const EdgeInsets.only(top: 20),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 16),
+            child: Text(title, style: hSection(t)),
+          ),
+          const SizedBox(height: 12),
+          SizedBox(
+            height: 178,
+            child: ListView.separated(
+              scrollDirection: Axis.horizontal,
               padding: const EdgeInsets.symmetric(horizontal: 16),
-              child: Text('More by ${album.artist}', style: hSection(t)),
-            ),
-            const SizedBox(height: 12),
-            SizedBox(
-              height: 178,
-              child: ListView.separated(
-                scrollDirection: Axis.horizontal,
-                padding: const EdgeInsets.symmetric(horizontal: 16),
-                itemCount: others.length,
-                separatorBuilder: (_, _) => const SizedBox(width: 12),
-                itemBuilder: (context, i) => _AlbumTile(
-                  others[i],
-                  width: 120,
-                  onTap: () => push(context, AlbumScreen(others[i].id)),
-                ),
+              itemCount: albums.length,
+              separatorBuilder: (_, _) => const SizedBox(width: 12),
+              itemBuilder: (context, i) => _AlbumTile(
+                albums[i],
+                width: 120,
+                byArtist: byArtist,
+                onTap: () => push(context, AlbumScreen(albums[i].id)),
               ),
             ),
-          ],
-        ),
-      );
-    },
-  );
+          ),
+        ],
+      ),
+    );
+  }
 }
 
 class _AlbumTile extends StatelessWidget {
-  const _AlbumTile(this.album, {this.width, required this.onTap});
+  const _AlbumTile(
+    this.album, {
+    this.width,
+    this.byArtist = false,
+    required this.onTap,
+  });
   final Album album;
   final double? width;
   final VoidCallback onTap;
+
+  /// Names the artist under the title instead of the year.
+  final bool byArtist;
 
   @override
   Widget build(BuildContext context) {
@@ -354,7 +395,7 @@ class _AlbumTile extends StatelessWidget {
             const SizedBox(height: 6),
             TwoLine(
               album.name,
-              album.year?.toString() ?? album.artist,
+              byArtist ? album.artist : album.year?.toString() ?? album.artist,
               size: 13,
               gap: 0,
             ),
