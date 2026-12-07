@@ -1,4 +1,6 @@
+import 'dart:async';
 import 'dart:convert';
+import 'dart:io';
 
 import 'package:flutter_test/flutter_test.dart';
 import 'package:http/http.dart' as http;
@@ -65,6 +67,56 @@ final _prefs = _ok({
     'discovery': 2,
   },
 });
+
+/// An engine whose preferences change with setPreferences, reached by runs
+/// of the app that keep their answers in the same directory.
+class _Engine {
+  final prefs = <String, Object>{
+    'enabled': true,
+    'learnPlays': true,
+    'learnSkips': false,
+    'learnFavourites': true,
+    'discovery': 2,
+  };
+  var online = true;
+
+  /// When set, getPreferences answers what it read only once this completes.
+  Future<void>? slowPreferences;
+
+  Subsonic run(Directory keep, {void Function()? onFresh}) =>
+      Subsonic(
+          base: 'https://music.example.org',
+          user: 'ann',
+          password: 'sesame',
+          client: MockClient((req) async {
+            if (!online) throw http.ClientException('offline');
+            final method = req.url.path
+                .replaceFirst('/rest/', '')
+                .replaceFirst(RegExp(r'\.view$'), '');
+            if (method == 'undertone/setPreferences') {
+              for (final MapEntry(:key, :value)
+                  in req.url.queryParameters.entries) {
+                if (prefs[key] is bool) prefs[key] = value == 'true';
+                if (prefs[key] is int) prefs[key] = int.parse(value);
+              }
+            }
+            final read = {...prefs};
+            if (method == 'undertone/getPreferences') await slowPreferences;
+            final answer = switch (method) {
+              'getOpenSubsonicExtensions' => _extensions(['undertone']),
+              'undertone/getFeatures' => _ok({
+                'features': ['mixes', 'preferences'],
+              }),
+              'undertone/getPreferences' ||
+              'undertone/setPreferences' => _ok({'preferences': read}),
+              _ => _failed(70, 'Not found'),
+            };
+            return http.Response(jsonEncode(answer), 200);
+          }),
+        )
+        ..keep = keep
+        ..onFresh = onFresh;
+}
 
 void main() {
   test('no engine when extensions fail', () async {
@@ -249,5 +301,57 @@ void main() {
     await api.setPreferences(enabled: false);
     expect(asked.last.queryParameters['enabled'], 'false');
     expect(asked.last.queryParameters.containsKey('discovery'), isFalse);
+  });
+
+  group('kept preferences', () {
+    late Directory dir;
+    setUp(() => dir = Directory.systemTemp.createTempSync('undertone-test'));
+    tearDown(() => dir.deleteSync(recursive: true));
+
+    test('the next run starts from the preferences set last', () async {
+      final engine = _Engine();
+      final first = engine.run(dir);
+      expect((await first.engine())!.prefs.enabled, isTrue);
+      await first.setPreferences(enabled: false, learnPlays: false);
+
+      engine.online = false;
+      final offline = (await engine.run(dir).engine())!.prefs;
+      expect(offline.enabled, isFalse);
+      expect(offline.learnPlays, isFalse);
+
+      engine
+        ..online = true
+        ..slowPreferences = Completer<void>().future;
+      final online = (await engine.run(dir).engine())!.prefs;
+      expect(online.enabled, isFalse, reason: 'the kept answer comes first');
+      expect(online.learnPlays, isFalse);
+    });
+
+    test(
+      'a check sent before the change does not bring back the old preferences',
+      () async {
+        final engine = _Engine();
+        await engine.run(dir).engine();
+
+        // Changed from elsewhere between two runs: the check of the next run
+        // differs from what was kept, and is on its way when the user turns
+        // recommendations off.
+        engine.prefs['discovery'] = 3;
+        final slow = Completer<void>();
+        engine.slowPreferences = slow.future;
+        var fresh = 0;
+        final second = engine.run(dir, onFresh: () => fresh++);
+        expect((await second.engine())!.prefs.enabled, isTrue);
+        await second.setPreferences(enabled: false);
+        slow.complete();
+        await pumpEventQueue();
+        expect(fresh, 0, reason: 'the stale check is not news');
+
+        engine.online = false;
+        final next = (await engine.run(dir).engine())!.prefs;
+        expect(next.enabled, isFalse);
+        expect(next.discovery, 3);
+      },
+    );
   });
 }

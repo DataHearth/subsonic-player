@@ -273,6 +273,7 @@ class Subsonic {
   String get keptPrefix => md5.convert(utf8.encode(id)).toString();
   final _checked = <String>{};
   final _checking = <String, Future<Json>>{};
+  final _replaced = <String, int>{};
 
   Json toJson() => {
     'base': base,
@@ -325,12 +326,12 @@ class Subsonic {
     Map<String, Object?> params = const {},
     bool kept = false,
   ]) {
-    final dir = keep;
-    if (!kept || dir == null) return _ask(method, params);
-    final key = md5.convert(utf8.encode('$method $params')).toString();
+    final slot = kept ? _kept(method, params) : null;
+    if (slot == null) return _ask(method, params);
+    final (key, file) = slot;
     final checking = _checking[key];
     if (checking != null) return checking;
-    final file = File('${dir.path}/$keptPrefix-$key.json');
+    final replaced = _replaced[key];
     String? old;
     Json? was;
     try {
@@ -349,6 +350,8 @@ class Subsonic {
         if (tell) onFresh?.call();
         rethrow;
       }
+      // A change made while this was on its way kept the newer answer.
+      if (_replaced[key] != replaced) return r;
       final now = jsonEncode(r);
       if (now != old) {
         file.writeAsStringSync(now);
@@ -371,6 +374,24 @@ class Subsonic {
           .then((_) {}, onError: (_) {}),
     );
     return Future.value(was);
+  }
+
+  (String, File)? _kept(String method, Map<String, Object?> params) {
+    final dir = keep;
+    if (dir == null) return null;
+    final key = md5.convert(utf8.encode('$method $params')).toString();
+    return (key, File('${dir.path}/$keptPrefix-$key.json'));
+  }
+
+  /// Makes [answer] what a kept [method] answers from now on, for a call
+  /// that changed it on the server.
+  void _replaceKept(String method, Map<String, Object?> params, Json answer) {
+    final slot = _kept(method, params);
+    if (slot == null) return;
+    final (key, file) = slot;
+    _replaced.update(key, (n) => n + 1, ifAbsent: () => 1);
+    _checking.remove(key);
+    file.writeAsStringSync(jsonEncode(answer));
   }
 
   Future<Json> _ask(String method, Map<String, Object?> params) async {
@@ -693,15 +714,18 @@ class Subsonic {
     bool? learnSkips,
     bool? learnFavourites,
     int? discovery,
-  }) async => EnginePrefs.fromJson(
-    (await call('undertone/setPreferences', {
-              'enabled': enabled,
-              'learnPlays': learnPlays,
-              'learnSkips': learnSkips,
-              'learnFavourites': learnFavourites,
-              'discovery': discovery,
-            }))['preferences']
-            as Json? ??
-        const {},
-  );
+  }) async {
+    final r = await call('undertone/setPreferences', {
+      'enabled': enabled,
+      'learnPlays': learnPlays,
+      'learnSkips': learnSkips,
+      'learnFavourites': learnFavourites,
+      'discovery': discovery,
+    });
+    // Both answer the same payload. Without this the next run starts from
+    // the kept preferences of before the change, offline for as long as the
+    // server is out of reach.
+    _replaceKept('undertone/getPreferences', const {}, r);
+    return EnginePrefs.fromJson(r['preferences'] as Json? ?? const {});
+  }
 }
