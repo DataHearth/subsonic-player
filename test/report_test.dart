@@ -2,6 +2,7 @@ import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
 
+import 'package:connectivity_plus/connectivity_plus.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:http/http.dart' as http;
@@ -18,10 +19,10 @@ Json _ok([Json payload = const {}]) => {
   'subsonic-response': {'status': 'ok', 'version': '1.16.1', ...payload},
 };
 
-Json _failed(String message) => {
+Json _failed(String message, [int code = 0]) => {
   'subsonic-response': {
     'status': 'failed',
-    'error': {'code': 0, 'message': message},
+    'error': {'code': code, 'message': message},
   },
 };
 
@@ -38,21 +39,38 @@ final asked = <Uri>[];
 String _method(Uri u) =>
     u.path.replaceFirst('/rest/', '').replaceFirst(RegExp(r'\.view$'), '');
 
-/// A server with an engine; [failing] lists the methods that answer an error.
+bool _always() => true;
+
+/// A server with an engine; [failing] lists the methods that answer an
+/// error [code], `*` standing for all of them.
 Subsonic _server({
   String user = 'ann',
   Set<String> failing = const {},
+  int code = 0,
   Json preferences = const {},
+  List<String> features = const ['preferences'],
+  bool Function() reachable = _always,
 }) => Subsonic(
   base: 'https://music.example.org',
   user: user,
   password: 'sesame',
   client: MockClient((req) async {
     asked.add(req.url);
+    if (!reachable()) throw http.ClientException('offline');
     final method = _method(req.url);
-    final answer = failing.contains(method)
-        ? _failed('engine broke')
+    final answer = failing.contains(method) || failing.contains('*')
+        ? _failed('engine broke', code)
         : switch (method) {
+            'getOpenSubsonicExtensions' => _ok({
+              'openSubsonicExtensions': [
+                {
+                  'name': 'undertone',
+                  'versions': [1],
+                },
+              ],
+            }),
+            'undertone/getFeatures' => _ok({'features': features}),
+            'undertone/getPreferences' ||
             'undertone/setPreferences' => _ok({'preferences': preferences}),
             _ => _ok(),
           };
@@ -75,6 +93,8 @@ Engine _engine({
 late Directory support;
 
 File get _pending => File('${support.path}/pending-plays.jsonl');
+
+File get _playing => File('${support.path}/playing.json');
 
 List<String> _lines() =>
     _pending.existsSync() ? _pending.readAsLinesSync() : const [];
@@ -129,7 +149,9 @@ void main() {
       ..api = _server()
       ..engine = _engine();
     app.setFlag('scrobble', false);
-    if (_pending.existsSync()) _pending.deleteSync();
+    for (final f in [_pending, _playing]) {
+      if (f.existsSync()) f.deleteSync();
+    }
     asked.clear();
   });
 
@@ -211,6 +233,40 @@ void main() {
     }
   });
 
+  group('finding the engine', () {
+    test('an engine without preferences shows what it has', () async {
+      app
+        ..engine = null
+        ..api = _server(
+          features: ['mixes'],
+          failing: {'undertone/getPreferences'},
+          code: 70,
+        );
+      await app.loadEngine();
+      expect(app.has('mixes'), isTrue);
+    });
+
+    test('an engine whose upstream is slow stays shown', () async {
+      app.api = _server(failing: {'undertone/getFeatures'});
+      await app.loadEngine();
+      expect(app.has('preferences'), isTrue);
+    });
+
+    test('the engine is looked up again when the network comes back', () async {
+      var online = false;
+      app
+        ..engine = null
+        ..api = _server(reachable: () => online);
+      await app.loadEngine();
+      expect(app.engine, isNull);
+      app.networkChanged(const [ConnectivityResult.none]);
+      online = true;
+      app.networkChanged(const [ConnectivityResult.wifi]);
+      await pumpEventQueue();
+      expect(app.has('preferences'), isTrue);
+    });
+  });
+
   group('plays kept for later', () {
     testWidgets('a report that fails is kept and sent later', (tester) async {
       app.api = _server(failing: {'undertone/reportPlay'});
@@ -258,6 +314,89 @@ void main() {
         '${DateTime(2026, 12, 1, 10).millisecondsSinceEpoch}',
       );
       expect(_lines(), isEmpty);
+    });
+
+    test('a cut-short last line does not take the next play with it', () async {
+      final api = _server();
+      _pending.writeAsStringSync('{"server":"x","id":');
+      app.queuePlay(api.id, 'good', DateTime(2026, 12, 1, 11), 45);
+      await app.flushPlays(api);
+      expect([for (final u in _reports()) u.queryParameters['id']], ['good']);
+      expect(_lines(), isEmpty);
+    });
+
+    testWidgets('plays an engine that is gone refuses are not kept', (
+      tester,
+    ) async {
+      app.api = _server(failing: {'*'}, code: 70);
+      await _pump(tester, const SizedBox());
+      for (final i in [1, 2, 0, 1]) {
+        app.positionChanged(const Duration(seconds: 100));
+        await _moveTo(tester, i);
+      }
+      expect(_reports(), hasLength(4));
+      expect(_lines(), isEmpty);
+    });
+
+    test(
+      'a play the engine could not save is kept, and the rest wait',
+      () async {
+        final api = _server(failing: {'undertone/reportPlay'});
+        app
+          ..queuePlay(api.id, 'a', DateTime(2026, 12, 1), 60)
+          ..queuePlay(api.id, 'b', DateTime(2026, 12, 2), 60);
+        await app.flushPlays(api);
+        expect(_reports(), hasLength(1));
+        expect(_lines(), hasLength(2));
+      },
+    );
+
+    for (final (what, prefs) in [
+      ('recommendations', {'enabled': false}),
+      ('learning from plays', {'learnPlays': false}),
+    ]) {
+      test(
+        'kept plays wait while $what is off, and go once it is on',
+        () async {
+          final api = _server(preferences: prefs);
+          app
+            ..engine = null
+            ..api = api
+            ..queuePlay(api.id, 'a', DateTime(2026, 12, 1), 60);
+          await app.loadEngine();
+          app
+            ..networkChanged(const [ConnectivityResult.none])
+            ..networkChanged(const [ConnectivityResult.wifi]);
+          await pumpEventQueue();
+          expect(_reports(), isEmpty);
+          expect(_lines(), hasLength(1));
+
+          app.api = _server();
+          await app.setEnginePref(enabled: true, learnPlays: true);
+          await pumpEventQueue();
+          expect(_reports().single.queryParameters['id'], 'a');
+          expect(_lines(), isEmpty);
+        },
+      );
+    }
+
+    test('clearing the history drops the plays not sent yet', () {
+      app.queuePlay(app.api!.id, 'x', DateTime(2026, 12, 1), 60);
+      app.clearHistory();
+      expect(_lines(), isEmpty);
+    });
+
+    testWidgets('a track playing when the app is killed is reported later', (
+      tester,
+    ) async {
+      await _pump(tester, const SizedBox());
+      app.positionChanged(const Duration(seconds: 30));
+      // What the next run finds on its way up.
+      app.recoverPlaying();
+      final play = jsonDecode(_lines().single) as Json;
+      expect(play['id'], 'a');
+      expect(play['played'], 30);
+      expect(_playing.existsSync(), isFalse);
     });
 
     test('plays of another server stay in the file', () async {

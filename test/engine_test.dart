@@ -237,6 +237,78 @@ void main() {
     ]);
   });
 
+  test('an engine without preferences keeps the features it has', () async {
+    final (api, asked) = _server({
+      'getOpenSubsonicExtensions': _extensions(['undertone']),
+      'undertone/getFeatures': _ok({
+        'features': ['mixes'],
+      }),
+    });
+    final engine = (await api.engine())!;
+    expect(engine.features, {'mixes'});
+    expect(engine.prefs.enabled, isTrue);
+    expect(asked.where((u) => u.path.contains('getPreferences')), isEmpty);
+  });
+
+  test('an engine whose upstream is slow is still an engine', () async {
+    for (final slow in ['undertone/getFeatures', 'undertone/getPreferences']) {
+      final (api, _) = _server({
+        'getOpenSubsonicExtensions': _extensions(['undertone']),
+        'undertone/getFeatures': _ok({
+          'features': ['mixes', 'preferences'],
+        }),
+        'undertone/getPreferences': _prefs,
+        slow: _failed(0, 'Upstream did not answer'),
+      });
+      await expectLater(
+        api.engine(),
+        throwsA(isA<Unreachable>()),
+        reason: slow,
+      );
+    }
+  });
+
+  test('two API keys on one server are two accounts', () async {
+    Subsonic key(String apiKey) => Subsonic(
+      base: 'https://music.example.org',
+      apiKey: apiKey,
+      client: MockClient((req) async {
+        final who = req.url.queryParameters['apiKey'] == 'KEY-A'
+            ? 'ann'
+            : 'bob';
+        return http.Response(
+          jsonEncode(
+            req.url.path.endsWith('/tokenInfo.view')
+                ? _ok({
+                    'tokenInfo': {'username': who},
+                  })
+                : _failed(70, 'Not found'),
+          ),
+          200,
+        );
+      }),
+    );
+    final a = await key('KEY-A').identified();
+    final b = await key('KEY-B').identified();
+    expect(a.id, isNot(b.id));
+    expect(a.keptPrefix, isNot(b.keptPrefix));
+    expect(a.user, 'ann');
+    expect(a.uri('ping').queryParameters.containsKey('u'), isFalse);
+    expect(a.uri('ping').queryParameters['apiKey'], 'KEY-A');
+    expect(Subsonic.fromJson(a.toJson()).id, a.id);
+  });
+
+  test('a server without tokenInfo keeps an API key login as it is', () async {
+    final api = Subsonic(
+      base: 'https://music.example.org',
+      apiKey: 'KEY-A',
+      client: MockClient(
+        (_) async => http.Response(jsonEncode(_failed(70, 'Not found')), 200),
+      ),
+    );
+    expect((await api.identified()).id, api.id);
+  });
+
   test('mix songs carry reason and new', () async {
     final (api, asked) = _server({
       'undertone/getMix': _ok({
@@ -436,6 +508,49 @@ void main() {
       final offline = engine.run(dir);
       expect((await offline.mixes()).single.name, 'level 4');
       expect((await offline.mix('daily-1')).$1.name, 'level 4');
+    });
+
+    test('an engine removed since the last run is forgotten', () async {
+      await _Engine().run(dir).engine();
+
+      final plain = <List<String>>[];
+      for (var run = 1; run <= 3; run++) {
+        final asked = <String>[];
+        late Subsonic api;
+        Engine? after;
+        var fresh = 0;
+        api =
+            Subsonic(
+                base: 'https://music.example.org',
+                user: 'ann',
+                password: 'sesame',
+                client: MockClient((req) async {
+                  asked.add(req.url.path);
+                  return http.Response(
+                    jsonEncode(_failed(70, 'Not found')),
+                    200,
+                  );
+                }),
+              )
+              ..keep = dir
+              ..onFresh = () {
+                fresh++;
+                api.engine().then((e) => after = e);
+              };
+        final first = await api.engine();
+        await pumpEventQueue();
+        if (run == 1) {
+          expect(first, isNotNull, reason: 'the kept answer comes first');
+          expect(after, isNull, reason: 'the fresh answer removes it');
+        } else {
+          expect(first, isNull, reason: 'run $run');
+          expect(fresh, 0, reason: 'run $run');
+          plain.add(asked);
+        }
+      }
+      for (final asked in plain) {
+        expect(asked, ['/rest/getOpenSubsonicExtensions.view']);
+      }
     });
 
     test('a mixes check sent before a level change keeps nothing', () async {

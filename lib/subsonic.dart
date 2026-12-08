@@ -404,6 +404,11 @@ class Subsonic {
     }
   }
 
+  void _forgetKept(String method, Map<String, Object?> params) {
+    final file = _kept(method, params)?.$2;
+    if (file != null && file.existsSync()) file.deleteSync();
+  }
+
   /// Makes [answer] what a kept [method] answers from now on, for a call
   /// that changed it on the server.
   void _replaceKept(String method, Map<String, Object?> params, Json answer) {
@@ -460,6 +465,23 @@ class Subsonic {
   ).toString();
 
   Future<void> ping() => call('ping');
+
+  /// This login with the user name of its API key (OpenSubsonic
+  /// `tokenInfo`), so that two keys on one server are two accounts: [id]
+  /// tells them apart. As it is when the server cannot say.
+  Future<Subsonic> identified() async {
+    final key = apiKey;
+    if (key == null || user.isNotEmpty) return this;
+    try {
+      final name =
+          ((await call('tokenInfo'))['tokenInfo'] as Json?)?['username']
+              as String?;
+      if (name == null || name.isEmpty) return this;
+      return Subsonic(base: base, user: name, apiKey: key, client: _http);
+    } on SubsonicError {
+      return this;
+    }
+  }
 
   /// Admin accounts only; the others get an error.
   Future<void> startScan() => call('startScan');
@@ -659,7 +681,8 @@ class Subsonic {
   }
 
   /// The Undertone engine fronting this server, or null when there is none.
-  /// Throws [Unreachable] when the server cannot be asked and nothing was kept.
+  /// Throws [Unreachable] when the server cannot be asked and nothing was
+  /// kept, or when the engine cannot answer for now.
   Future<Engine?> engine() async {
     final Json extensions;
     try {
@@ -667,6 +690,15 @@ class Subsonic {
     } on Unreachable {
       rethrow;
     } on SubsonicError {
+      // Also how a kept answer from an engine removed since learns it is
+      // gone: without this the next run would show that engine again.
+      for (final method in const [
+        'getOpenSubsonicExtensions',
+        'undertone/getFeatures',
+        'undertone/getPreferences',
+      ]) {
+        _forgetKept(method, const {});
+      }
       return null;
     }
     final names = [
@@ -674,15 +706,36 @@ class Subsonic {
         (e as Json)['name'],
     ];
     if (!names.contains('undertone')) return null;
-    final features = await call('undertone/getFeatures', const {}, true);
-    return Engine(
-      {for (final f in features['features'] as List? ?? const []) '$f'},
-      EnginePrefs.fromJson(
-        (await call('undertone/getPreferences', const {}, true))['preferences']
-                as Json? ??
-            const {},
-      ),
-    );
+    try {
+      final features = {
+        for (final f
+            in (await call('undertone/getFeatures', const {}, true))['features']
+                    as List? ??
+                const [])
+          '$f',
+      };
+      return Engine(
+        features,
+        EnginePrefs.fromJson(
+          features.contains('preferences')
+              ? (await call(
+                          'undertone/getPreferences',
+                          const {},
+                          true,
+                        ))['preferences']
+                        as Json? ??
+                    const {}
+              : const {},
+        ),
+      );
+    } on Unreachable {
+      rethrow;
+    } on SubsonicError catch (e) {
+      // Code 0 is how the engine says its upstream was too slow to check
+      // the credentials: it is there, it cannot answer now.
+      if (e.code == 0) throw Unreachable(e);
+      return null;
+    }
   }
 
   Future<List<ServerMix>> mixes() async => _list(

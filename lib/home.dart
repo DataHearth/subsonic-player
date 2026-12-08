@@ -425,9 +425,12 @@ class _HomeScreenState extends State<HomeScreen> with Refresh {
                       minHeight: 64,
                       leading: Cover(a.coverArt, size: 56, radius: 6),
                       title: a.name,
-                      sub: a.played == null
-                          ? a.artist
-                          : '${a.artist} · Last played ${_ago(a.played!)}',
+                      sub: switch (app.playedAt(a.id)) {
+                        null => a.artist,
+                        // The engine leaves out when it was played; this
+                        // device knows its own plays.
+                        final at => '${a.artist} · Last played ${_ago(at)}',
+                      },
                       labelGap: 3,
                     ),
                   ),

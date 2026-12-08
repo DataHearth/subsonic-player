@@ -304,6 +304,21 @@ void main() {
       expect(find.text('ENERGY'), findsNothing);
     });
 
+    testWidgets('the why sheet offers no feedback the engine cannot take', (
+      tester,
+    ) async {
+      _queue([
+        _song('a', artist: 'Gamma Ray', reason: 'Similar to Helloween'),
+        _song('b'),
+      ]);
+      await _pump(tester, const NowPlayingScreen());
+      await tester.tap(find.text('Why this?'));
+      await tester.pumpAndSettle();
+      expect(find.text('More like this'), findsNothing);
+      expect(find.text('Less like this'), findsNothing);
+      expect(find.text('Don’t use this artist in my mixes'), findsNothing);
+    });
+
     testWidgets('no why entry for a song without a reason', (tester) async {
       await _pump(tester, const NowPlayingScreen());
       expect(find.text('Why this?'), findsNothing);

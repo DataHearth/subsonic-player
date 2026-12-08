@@ -148,11 +148,19 @@ class AppState extends ChangeNotifier with Offline {
     if (api != server || engine == null) return;
     engine = Engine(engine!.features, prefs);
     notifyListeners();
+    _flushPending();
+  }
+
+  /// Plays are reported only while the user has recommendations and
+  /// learning from plays on; until then they wait on the device.
+  bool get _learns {
+    final p = engine?.prefs;
+    return p != null && p.enabled && p.learnPlays;
   }
 
   void _flushPending() {
     final server = api;
-    if (server != null && engine != null) unawaited(flushPlays(server));
+    if (server != null && _learns) unawaited(flushPlays(server));
   }
 
   /// On mobile data and nothing better.
@@ -204,15 +212,18 @@ class AppState extends ChangeNotifier with Offline {
     }
     try {
       final net = Connectivity();
-      _network(await net.checkConnectivity());
-      net.onConnectivityChanged.listen(_network, onError: (Object _) {});
+      networkChanged(await net.checkConnectivity());
+      net.onConnectivityChanged.listen(networkChanged, onError: (Object _) {});
     } on Object {
       // No way to tell on this platform: treated as Wi-Fi.
     }
     loadPacks();
     if (flag('scanOnOpen')) api?.startScan().ignore();
     player.currentIndexStream.listen(indexChanged);
-    player.playingStream.listen((_) => notifyListeners());
+    player.playingStream.listen((playing) {
+      if (!playing) _keepHeard();
+      notifyListeners();
+    });
     unawaited(applyEq());
     unawaited(trimCaches());
     player.positionStream.listen(positionChanged);
@@ -234,13 +245,16 @@ class AppState extends ChangeNotifier with Offline {
 
   var _online = true;
 
-  void _network(List<ConnectivityResult> now) {
+  @visibleForTesting
+  void networkChanged(List<ConnectivityResult> now) {
     onCell =
         now.contains(ConnectivityResult.mobile) &&
         !now.contains(ConnectivityResult.wifi) &&
         !now.contains(ConnectivityResult.ethernet);
     final online = now.any((c) => c != ConnectivityResult.none);
-    if (online && !_online) _flushPending();
+    // The engine may have been out of reach when it was asked; loadEngine
+    // sends the plays that wait.
+    if (online && !_online) unawaited(loadEngine());
     _online = online;
   }
 
@@ -316,8 +330,9 @@ class AppState extends ChangeNotifier with Offline {
       if (!trusted) setTrust(host, false);
       return e.message;
     }
-    servers = [...servers.where((s) => s.id != candidate.id), candidate];
-    await _use(candidate);
+    final server = await candidate.identified();
+    servers = [...servers.where((s) => s.id != server.id), server];
+    await _use(server);
     return null;
   }
 
@@ -339,6 +354,10 @@ class AppState extends ChangeNotifier with Offline {
   /// Forgets the server in use and what was downloaded from it, then moves
   /// to another saved server, or to the sign-in screen when none is left.
   Future<void> signOut() async {
+    _heard = null;
+    dropPlaying();
+    final gone = api;
+    if (gone != null) forgetPlays(gone.id);
     removeAllDownloads();
     final kept = api?.keep;
     if (kept != null) {
@@ -494,6 +513,7 @@ class AppState extends ChangeNotifier with Offline {
         [for (final s in queue) _source(s)],
         initialIndex: this.index,
         initialPosition: Duration.zero,
+        shuffleOrder: QueueOrder(),
       );
       _applyGain();
       unawaited(_prefetch());
@@ -701,7 +721,9 @@ class AppState extends ChangeNotifier with Offline {
     final server = api;
     final last = queue.lastOrNull;
     if (server == null || live != null || !has('continuation')) return;
-    if (last == null || index != queue.length - 1) return;
+    // A queue that repeats never ends; shuffled, it ends on the last track
+    // of the play order, which upNext follows.
+    if (last == null || upNext.isNotEmpty || repeat != LoopMode.off) return;
     if (identical(last, _continuedAfter)) return;
     _continuedAfter = last;
     final q = queue;
@@ -729,25 +751,35 @@ class AppState extends ChangeNotifier with Offline {
   DateTime _heardSince = DateTime.now();
   Duration _heardTo = Duration.zero;
 
+  /// How far [_heard] had got when it was last kept on disk.
+  var _heardKept = 0;
+
   /// Reports [_heard] to the engine, then starts hearing [next].
   void _heardEnds({Song? next}) {
-    final song = _heard, server = api, prefs = engine?.prefs;
+    final song = _heard, server = api;
     // ponytail: the seconds reported are the last position reached, not the
     // time actually listened, so a seek forward counts as listening. Track
     // real listening time if skips prove unreliable.
     final seconds = _heardTo.inSeconds;
-    if (song != null &&
-        server != null &&
-        prefs != null &&
-        prefs.enabled &&
-        prefs.learnPlays &&
-        seconds >= 1) {
+    if (song != null && server != null && _learns && seconds >= 1) {
       queuePlay(server.id, song.id, _heardSince, seconds);
       unawaited(flushPlays(server));
     }
+    dropPlaying();
     _heard = next;
     _heardSince = DateTime.now();
     _heardTo = Duration.zero;
+    _heardKept = 0;
+  }
+
+  /// Keeps [_heard] on disk as it would be reported now, for a run that is
+  /// killed before it ends.
+  void _keepHeard() {
+    final song = _heard, server = api;
+    final seconds = _heardTo.inSeconds;
+    if (song == null || server == null || !_learns || seconds < 1) return;
+    _heardKept = seconds;
+    keepPlaying(server.id, song.id, _heardSince, seconds);
   }
 
   /// The player reached [position] in the current track.
@@ -757,6 +789,7 @@ class AppState extends ChangeNotifier with Offline {
     // The furthest point, so a position of the next track that arrives
     // before its index does not erase the one that ended.
     if (position > _heardTo) _heardTo = position;
+    if (_heardKept == 0 || _heardTo.inSeconds - _heardKept >= 5) _keepHeard();
     _maybeScrobble(position);
   }
 
@@ -801,6 +834,18 @@ class AppState extends ChangeNotifier with Offline {
       recordPlay(song, source: _playedFrom);
       if (flag('scrobble')) api?.scrobble(song.id).ignore();
     }
+  }
+}
+
+/// A shuffle order in which songs added at the end of the queue play after
+/// the others, in their order: the engine's continuation of a shuffled
+/// queue, or a song added to it, would otherwise land anywhere, often among
+/// the tracks already heard.
+class QueueOrder extends DefaultShuffleOrder {
+  @override
+  void insert(int index, int count) {
+    if (index < indices.length) return super.insert(index, count);
+    indices.addAll([for (var i = 0; i < count; i++) index + i]);
   }
 }
 

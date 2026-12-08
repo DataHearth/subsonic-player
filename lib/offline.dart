@@ -96,6 +96,8 @@ mixin Offline on ChangeNotifier {
     if (kIsWeb) return;
     _support = await getApplicationSupportDirectory();
     _pendingFile = File('${_support.path}/pending-plays.jsonl');
+    _playingFile = File('${_support.path}/playing.json');
+    recoverPlaying();
     await _dir.create(recursive: true);
     for (final f in _dir.listSync().whereType<File>()) {
       if (f.path.endsWith('.part')) {
@@ -319,6 +321,7 @@ mixin Offline on ChangeNotifier {
   }
 
   void clearHistory() {
+    forgetPlays();
     if (kIsWeb) return;
     if (_history.existsSync()) _history.deleteSync();
     plays = 0;
@@ -345,7 +348,11 @@ mixin Offline on ChangeNotifier {
         ..clear()
         ..addAll(lines);
     } else {
-      file.writeAsStringSync(lines.map((l) => '$l\n').join());
+      // A rename replaces the file whole: a crash leaves the old lines or
+      // the new ones, never none.
+      File('${file.path}.new')
+        ..writeAsStringSync(lines.map((l) => '$l\n').join())
+        ..renameSync(file.path);
     }
   }
 
@@ -357,26 +364,113 @@ mixin Offline on ChangeNotifier {
     DateTime started,
     int playedSeconds,
   ) {
-    final line = jsonEncode({
-      'server': server,
-      'id': id,
-      'time': started.millisecondsSinceEpoch,
-      'played': playedSeconds,
-    });
+    final line = _playLine(server, id, started, playedSeconds);
     final file = _pendingFile;
     if (file == null) {
       _pendingInMemory.add(line);
     } else {
-      file.writeAsStringSync('$line\n', mode: FileMode.append);
+      // A line cut short by a crash would swallow this one.
+      final torn = file.existsSync() && !_endsLine(file);
+      file.writeAsStringSync(
+        '${torn ? '\n' : ''}$line\n',
+        mode: FileMode.append,
+      );
     }
+  }
+
+  String _playLine(String server, String id, DateTime started, int played) =>
+      jsonEncode({
+        'server': server,
+        'id': id,
+        'time': started.millisecondsSinceEpoch,
+        'played': played,
+      });
+
+  bool _endsLine(File file) {
+    final f = file.openSync();
+    try {
+      final n = f.lengthSync();
+      if (n == 0) return true;
+      f.setPositionSync(n - 1);
+      return f.readByteSync() == 0x0a;
+    } finally {
+      f.closeSync();
+    }
+  }
+
+  /// The play in progress, kept on disk while it lasts so that a run killed
+  /// mid-track still reports it; null in a browser.
+  File? _playingFile;
+
+  void keepPlaying(String server, String id, DateTime started, int played) =>
+      _playingFile?.writeAsStringSync(_playLine(server, id, started, played));
+
+  void dropPlaying() {
+    final file = _playingFile;
+    if (file != null && file.existsSync()) file.deleteSync();
+  }
+
+  /// Queues the play a killed run left in progress.
+  @visibleForTesting
+  void recoverPlaying() {
+    final file = _playingFile;
+    if (file == null || !file.existsSync()) return;
+    final play = _readPlay(file.readAsStringSync());
+    if (play != null) {
+      queuePlay(
+        play.server,
+        play.id,
+        DateTime.fromMillisecondsSinceEpoch(play.time),
+        play.played,
+      );
+    }
+    file.deleteSync();
+  }
+
+  _Play? _readPlay(String line) {
+    try {
+      final j = jsonDecode(line) as Json;
+      return (
+        server: j['server'] as String,
+        id: j['id'] as String,
+        time: j['time'] as int,
+        played: j['played'] as int,
+      );
+    } on Object {
+      return null;
+    }
+  }
+
+  /// Drops the plays waiting for the engine of the server whose
+  /// [Subsonic.id] is [server], or of every server.
+  void forgetPlays([String? server]) {
+    _forgotten.add(server);
+    if (!_sending) _dropForgotten();
+  }
+
+  /// What [forgetPlays] was asked while plays were being sent, null for
+  /// every server: the send writes the file back when it ends.
+  final _forgotten = <String?>{};
+
+  bool _isForgotten(String server) =>
+      _forgotten.contains(null) || _forgotten.contains(server);
+
+  void _dropForgotten() {
+    if (_forgotten.isEmpty) return;
+    _setPending([
+      for (final line in _pending())
+        if (!_isForgotten(_readPlay(line)?.server ?? '')) line,
+    ]);
+    _forgotten.clear();
   }
 
   var _sending = false;
   Subsonic? _sendAgain;
 
-  /// Sends the kept plays of [api], oldest first. One that fails stays for
-  /// the next time; one that cannot be read is dropped. A call made while
-  /// plays are being sent is taken up once they are.
+  /// Sends the kept plays of [api], oldest first. One that could succeed
+  /// later stays for the next time; one refused for good, or that cannot be
+  /// read, is dropped. A call made while plays are being sent is taken up
+  /// once they are.
   Future<void> flushPlays(Subsonic api) async {
     if (_sending) {
       _sendAgain = api;
@@ -390,6 +484,7 @@ mixin Offline on ChangeNotifier {
       }
     } finally {
       _sending = false;
+      _dropForgotten();
     }
   }
 
@@ -397,21 +492,11 @@ mixin Offline on ChangeNotifier {
     final lines = _pending();
     if (lines.isEmpty) return;
     final kept = <String>[];
-    var reachable = true;
+    var later = false;
     for (final line in lines) {
-      final ({String server, String id, int time, int played}) play;
-      try {
-        final j = jsonDecode(line) as Json;
-        play = (
-          server: j['server'] as String,
-          id: j['id'] as String,
-          time: j['time'] as int,
-          played: j['played'] as int,
-        );
-      } on Object {
-        continue;
-      }
-      if (!reachable || play.server != api.id) {
+      final play = _readPlay(line);
+      if (play == null || _isForgotten(play.server)) continue;
+      if (later || play.server != api.id) {
         kept.add(line);
         continue;
       }
@@ -421,14 +506,19 @@ mixin Offline on ChangeNotifier {
           started: DateTime.fromMillisecondsSinceEpoch(play.time),
           playedSeconds: play.played,
         );
-      } on Unreachable {
-        reachable = false;
-        kept.add(line);
-      } on SubsonicError {
-        kept.add(line);
+      } on SubsonicError catch (e) {
+        // Out of reach, or code 0: the engine could not save, or its
+        // upstream was too slow. Any other code says the play will never
+        // be taken (no engine any more, refused credentials, a bad value).
+        if (e is Unreachable || e.code == 0) {
+          later = true;
+          kept.add(line);
+        }
       }
     }
     // Plays queued while these were sent were appended after them.
     _setPending([...kept, ..._pending().skip(lines.length)]);
   }
 }
+
+typedef _Play = ({String server, String id, int time, int played});

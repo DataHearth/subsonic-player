@@ -1,6 +1,7 @@
 import 'dart:convert';
 import 'dart:io';
 
+import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
@@ -222,6 +223,14 @@ void main() {
   setUpAll(() async {
     SharedPreferences.setMockInitialValues({});
     app.prefs = await SharedPreferences.getInstance();
+    final support = Directory.systemTemp.createTempSync('undertone-test');
+    TestWidgetsFlutterBinding.ensureInitialized();
+    TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
+        .setMockMethodCallHandler(
+          const MethodChannel('plugins.flutter.io/path_provider'),
+          (_) async => support.path,
+        );
+    await app.initOffline();
   });
 
   setUp(() {
@@ -286,6 +295,16 @@ void main() {
     await _pump(tester, const HomeScreen());
     expect(find.text('Rediscover'), findsOneWidget);
     expect(find.text('Walls of Jericho'), findsOneWidget);
+  });
+
+  testWidgets('rediscover says when the album was last played here', (
+    tester,
+  ) async {
+    app.recordPlay(
+      Song.fromJson({'id': 'w1', 'title': 'Walls', 'albumId': 'al-2'}),
+    );
+    await _pump(tester, const HomeScreen());
+    expect(find.text('Helloween · Last played today'), findsOneWidget);
   });
 
   testWidgets('rediscover is hidden when empty', (tester) async {

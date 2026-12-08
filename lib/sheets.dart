@@ -161,38 +161,42 @@ Future<void> showWhySheet(BuildContext context) => showUtSheet(
             ],
           ],
         ),
-        const SizedBox(height: 16),
-        Row(
-          spacing: 8,
-          children: [
-            Expanded(
-              child: PillButton(
-                'More like this',
-                onTap: () => leave('more like this'),
+        // UNWIRED: the engine takes no feedback on a recommendation yet; no
+        // engine lists `feedback`.
+        if (app.has('feedback')) ...[
+          const SizedBox(height: 16),
+          Row(
+            spacing: 8,
+            children: [
+              Expanded(
+                child: PillButton(
+                  'More like this',
+                  onTap: () => leave('more like this'),
+                ),
               ),
-            ),
-            Expanded(
-              child: PillButton(
-                'Less like this',
-                filled: false,
-                onTap: () => leave('less like this'),
+              Expanded(
+                child: PillButton(
+                  'Less like this',
+                  filled: false,
+                  onTap: () => leave('less like this'),
+                ),
               ),
-            ),
-          ],
-        ),
-        const SizedBox(height: 4),
-        Center(
-          child: Tap(
-            onTap: () => leave('excluding an artist from mixes'),
-            child: Padding(
-              padding: const EdgeInsets.symmetric(vertical: 13),
-              child: Text(
-                'Don’t use this artist in my mixes',
-                style: ts(14, 600, color: t.tx2),
+            ],
+          ),
+          const SizedBox(height: 4),
+          Center(
+            child: Tap(
+              onTap: () => leave('excluding an artist from mixes'),
+              child: Padding(
+                padding: const EdgeInsets.symmetric(vertical: 13),
+                child: Text(
+                  'Don’t use this artist in my mixes',
+                  style: ts(14, 600, color: t.tx2),
+                ),
               ),
             ),
           ),
-        ),
+        ],
       ],
     );
   },
