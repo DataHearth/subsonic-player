@@ -11,3 +11,6 @@
 .idea/
 
 .env
+
+# Working notes, kept out of the history.
+/docs/superpowers/
