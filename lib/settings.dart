@@ -71,7 +71,7 @@ class SettingsScreen extends StatelessWidget {
                 ),
               _NavRow(
                 'Add a server',
-                sub: 'Navidrome, Gonic, Airsonic, LMS…',
+                sub: 'Undertone engine, Navidrome, Gonic, Airsonic, LMS…',
                 onTap: () => push(context, const _AddServer()),
               ),
             ]),
@@ -766,7 +766,7 @@ class _AddServerState extends State<_AddServer> {
       title: 'Add a server',
       children: (context) => [
         const _Intro(
-          'Any Subsonic or OpenSubsonic server works: Navidrome, Gonic, Airsonic-Advanced, LMS, Ampache…',
+          'An Undertone engine or any Subsonic or OpenSubsonic server works: Navidrome, Gonic, Airsonic-Advanced, LMS, Ampache…',
         ),
         Padding(
           padding: const EdgeInsets.symmetric(horizontal: 20),

@@ -227,7 +227,7 @@ class _OnboardingScreenState extends State<OnboardingScreen> {
                     ),
                     const SizedBox(height: 12),
                     Text(
-                      'Works with Navidrome, Gonic, Airsonic-Advanced, LMS and any OpenSubsonic server. Add more servers later in Settings.',
+                      'Works with an Undertone engine, Navidrome, Gonic, Airsonic-Advanced, LMS and any OpenSubsonic server. Add more servers later in Settings.',
                       textAlign: TextAlign.center,
                       style: ts(13, 400, height: 1.45, color: t.tx3),
                     ),
