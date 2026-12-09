@@ -153,7 +153,10 @@ void main() {
       expect(find.text(title), findsNothing, reason: title);
     }
     expect(find.text('Liked songs'), findsOneWidget);
-    expect(find.text('Keeper'), findsOneWidget);
+    for (final title in ['Recently added', 'Most played', 'Random picks']) {
+      expect(find.text(title), findsOneWidget, reason: title);
+    }
+    expect(find.text('Keeper'), findsNWidgets(4));
     expect(
       find.byWidgetPredicate((w) => w is Tap && w.label == 'Switch profile'),
       findsNothing,
@@ -198,7 +201,8 @@ void main() {
       }
       expect(find.byType(SnackBar), findsNothing);
       expect(find.text('Discovery'), findsOneWidget);
-      expect(find.text('Keeper'), findsOneWidget);
+      expect(find.text('Recently added'), findsOneWidget);
+      expect(find.text('Keeper'), findsNWidgets(4));
     });
   }
 

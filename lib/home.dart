@@ -25,6 +25,20 @@ class _HomeScreenState extends State<HomeScreen> with Refresh {
   Future<List<ServerMix>>? _mixes;
   Future<List<Album>>? _rediscovered;
 
+  /// What any Subsonic server can list: the page is not left empty without an
+  /// engine, nor with one that knows nothing of the user yet.
+  static const _plain = [
+    ('Recently added', 'New in your library', 'newest'),
+    ('Most played', 'Your regulars', 'frequent'),
+    ('Random picks', 'From your library', 'random'),
+  ];
+  late List<Future<List<Album>>> _albums = _plainAlbums();
+
+  List<Future<List<Album>>> _plainAlbums() => [
+    for (final (_, _, type) in _plain)
+      app.api!.albums(type, size: 10, kept: type != 'random')..ignore(),
+  ];
+
   Future<List<Album>> _recentAlbums() async {
     final recent = await app.api!.albums('recent', size: 5, kept: true);
     return recent.isEmpty
@@ -37,6 +51,7 @@ class _HomeScreenState extends State<HomeScreen> with Refresh {
     _recent = _recentAlbums()..ignore();
     _mixes = null;
     _rediscovered = null;
+    _albums = _plainAlbums();
   }
 
   /// Mixes are made for a discovery level: a new level makes new ones.
@@ -97,6 +112,8 @@ class _HomeScreenState extends State<HomeScreen> with Refresh {
               _newToYou(t),
             ],
             if (app.has('rediscover')) _rediscover(t),
+            for (final (i, (title, hint, _)) in _plain.indexed)
+              _albumRow(t, title, hint, _albums[i]),
           ],
         ),
       ),
@@ -227,6 +244,55 @@ class _HomeScreenState extends State<HomeScreen> with Refresh {
           children[i],
         ],
       ],
+    ),
+  );
+
+  /// The album card of the canvas's "New to you", for albums of the library.
+  Widget _albumRow(
+    UT t,
+    String title,
+    String hint,
+    Future<List<Album>> future,
+  ) => IfAny<Album>(
+    future: future,
+    builder: (context, albums) => Padding(
+      padding: const EdgeInsets.only(top: 28),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          _header(t, title, hint),
+          const SizedBox(height: 12),
+          _hList([
+            for (final a in albums)
+              Tap(
+                onTap: () => push(context, AlbumScreen(a.id)),
+                child: SizedBox(
+                  width: 148,
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Cover(a.coverArt, size: 148, radius: 8),
+                      const SizedBox(height: 6),
+                      Text(
+                        a.name,
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: ts(14, 700, color: t.tx),
+                      ),
+                      const SizedBox(height: 6),
+                      Text(
+                        a.artist,
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: ts(12, 400, color: t.tx2),
+                      ),
+                    ],
+                  ),
+                ),
+              ),
+          ]),
+        ],
+      ),
     ),
   );
 
