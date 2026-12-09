@@ -508,6 +508,8 @@ class AppState extends ChangeNotifier with Offline {
     _trackChanged();
     // Before the load, so the controls answer the tap and not the network.
     unawaited(player.play());
+    final loaded = queue;
+    _loading++;
     try {
       await player.setAudioSources(
         [for (final s in queue) _source(s)],
@@ -518,10 +520,22 @@ class AppState extends ChangeNotifier with Offline {
       _applyGain();
       unawaited(_prefetch());
     } on Exception catch (e) {
-      unawaited(player.pause());
-      toast('Can’t play this: $e');
+      // Something else started meanwhile and interrupted this load: pausing
+      // here would stop what replaced it.
+      if (identical(queue, loaded) && live == null) {
+        unawaited(player.pause());
+        toast('Can’t play this: $e');
+      }
+    } finally {
+      _loading--;
     }
+    if (_loading == 0) indexChanged(player.currentIndex);
   }
+
+  /// How many queues are loading. Meanwhile the player reports where it was
+  /// in the previous queue, clamped to the new one: on its last track when
+  /// the new queue is shorter, at the position it had reached.
+  var _loading = 0;
 
   Future<void> playAlbum(String id) async {
     try {
@@ -547,8 +561,10 @@ class AppState extends ChangeNotifier with Offline {
         AudioSource.uri(Uri.parse(station.streamUrl)),
       ]);
     } on Exception catch (e) {
-      unawaited(player.pause());
-      toast('Can’t play ${station.name}: $e');
+      if (identical(live, station)) {
+        unawaited(player.pause());
+        toast('Can’t play ${station.name}: $e');
+      }
     }
   }
 
@@ -698,7 +714,7 @@ class AppState extends ChangeNotifier with Offline {
   /// The player moved to track [i] of the queue.
   @visibleForTesting
   void indexChanged(int? i) {
-    if (i == null || live != null) return;
+    if (i == null || live != null || _loading > 0) return;
     if (i == index && _artFor == current?.coverArt) {
       // The volume follows the track even when nothing else changed: an
       // index left over from the previous queue can have reset it.
@@ -739,6 +755,12 @@ class AppState extends ChangeNotifier with Offline {
     // The user played something else, or added to the end, meanwhile.
     if (more.isEmpty || api != server || live != null) return;
     if (!identical(queue, q) || !identical(q.lastOrNull, last)) return;
+    // The player reports the last index for an instant when a queue replaces
+    // a longer one that was further along; the real end asks again.
+    if (upNext.isNotEmpty) {
+      _continuedAfter = null;
+      return;
+    }
     q.addAll(more);
     notifyListeners();
     await player.addAudioSources([for (final s in more) _source(s)]);
@@ -785,7 +807,7 @@ class AppState extends ChangeNotifier with Offline {
   /// The player reached [position] in the current track.
   @visibleForTesting
   void positionChanged(Duration position) {
-    if (live != null) return;
+    if (live != null || _loading > 0) return;
     // The furthest point, so a position of the next track that arrives
     // before its index does not erase the one that ended.
     if (position > _heardTo) _heardTo = position;

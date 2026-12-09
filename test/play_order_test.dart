@@ -135,6 +135,22 @@ void main() {
     expect(_continuations(), isEmpty);
   });
 
+  testWidgets('a queue that loads ignores where the player was', (
+    tester,
+  ) async {
+    asked.clear();
+    await _pump(tester);
+    unawaited(
+      app.play([
+        for (final id in ['a', 'b', 'c']) Song.fromJson(_song(id)),
+      ]),
+    );
+    app.positionChanged(const Duration(seconds: 4));
+    await _moveTo(tester, 2);
+    expect(app.index, 0);
+    expect(asked, isEmpty);
+  });
+
   test('songs added to a shuffled queue play after the others', () {
     final order = QueueOrder()
       ..insert(0, 5)

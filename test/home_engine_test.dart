@@ -11,6 +11,7 @@ import 'package:subsonic_player/app.dart';
 import 'package:subsonic_player/home.dart';
 import 'package:subsonic_player/library.dart';
 import 'package:subsonic_player/playlist.dart';
+import 'package:subsonic_player/settings.dart';
 import 'package:subsonic_player/subsonic.dart';
 import 'package:subsonic_player/theme.dart';
 import 'package:subsonic_player/widgets.dart';
@@ -305,6 +306,31 @@ void main() {
     );
     await _pump(tester, const HomeScreen());
     expect(find.text('Helloween · Last played today'), findsOneWidget);
+  });
+
+  testWidgets('a settings switch flips what the engine answered last', (
+    tester,
+  ) async {
+    app.api = _server({
+      'undertone/setPreferences': _ok({
+        'preferences': {'enabled': true, 'learnPlays': false},
+      }),
+    });
+    await _pump(tester, const SettingsScreen());
+    final row = find.text('Learn from what I play');
+    for (var i = 0; i < 2; i++) {
+      await tester.ensureVisible(row);
+      await tester.tap(row);
+      await tester.pumpAndSettle();
+    }
+    expect(
+      [
+        for (final u in asked)
+          if (u.path.endsWith('/undertone/setPreferences.view'))
+            u.queryParameters['learnPlays'],
+      ],
+      ['false', 'true'],
+    );
   });
 
   testWidgets('rediscover is hidden when empty', (tester) async {

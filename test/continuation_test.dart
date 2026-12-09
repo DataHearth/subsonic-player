@@ -189,6 +189,18 @@ void main() {
       expect(_ids(), ['a', 'b', 'c']);
     });
 
+    testWidgets('an index that only passes by the end adds nothing', (
+      tester,
+    ) async {
+      await _pump(tester, const SizedBox());
+      app.indexChanged(2);
+      await _moveTo(tester, 0);
+      expect(_ids(), ['a', 'b', 'c']);
+
+      await _moveTo(tester, 2);
+      expect(_ids(), ['a', 'b', 'c', 'd', 'e']);
+    });
+
     testWidgets('nothing happens without the feature', (tester) async {
       app.engine = _engine(_stepOne.difference({'continuation'}));
       await _pump(tester, const SizedBox());

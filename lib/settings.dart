@@ -42,162 +42,169 @@ class SettingsScreen extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final api = app.api;
-    final engine = app.engine;
-    // Not app.has: the group stays when recommendations are off, so they can
-    // be turned back on.
-    final prefs = engine != null && engine.features.contains('preferences')
-        ? engine.prefs
-        : null;
     return _Page(
       title: 'Settings',
-      children: (context) => [
-        if (api != null)
-          _Group('Servers', [
-            for (final s in app.servers)
+      children: (context) {
+        // Read at each rebuild: a switch shows and flips what the engine
+        // answered last, not what it was when the screen opened.
+        final engine = app.engine;
+        // Not app.has: the group stays when recommendations are off, so
+        // they can be turned back on.
+        final prefs = engine != null && engine.features.contains('preferences')
+            ? engine.prefs
+            : null;
+        return [
+          if (api != null)
+            _Group('Servers', [
+              for (final s in app.servers)
+                _NavRow(
+                  _host(s),
+                  value: s == api ? 'Active' : null,
+                  sub: s.user.isEmpty ? 'API key' : s.user,
+                  server: true,
+                  onTap: s == api
+                      ? () => push(context, const _SubScreen('server'))
+                      : () {
+                          app.switchServer(s);
+                          toast('Now on ${_host(s)}');
+                        },
+                ),
               _NavRow(
-                _host(s),
-                value: s == api ? 'Active' : null,
-                sub: s.user.isEmpty ? 'API key' : s.user,
-                server: true,
-                onTap: s == api
-                    ? () => push(context, const _SubScreen('server'))
-                    : () {
-                        app.switchServer(s);
-                        toast('Now on ${_host(s)}');
-                      },
+                'Add a server',
+                sub: 'Navidrome, Gonic, Airsonic, LMS…',
+                onTap: () => push(context, const _AddServer()),
+              ),
+            ]),
+          if (app.has('profiles'))
+            _Group('Profiles', [
+              // UNWIRED: profiles are sample data; the value would be the
+              // profile name.
+              _NavRow(
+                'Current profile',
+                onTap: () => showProfilesSheet(context),
+              ),
+            ]),
+          _Group('Appearance', [
+            _NavRow(
+              'Theme',
+              value: _themeLabel(),
+              onTap: () => push(context, const _SubScreen('theme')),
+            ),
+            _Toggle('Colours from artwork', 'dynamic', fallback: true),
+          ]),
+          _Group('Playback', [
+            _Toggle(
+              'Volume normalisation',
+              'normalize',
+              fallback: true,
+              sub: 'ReplayGain, album mode',
+            ),
+            _NavRow(
+              'Equalizer',
+              value: !AppState.hasEq
+                  ? 'Android only'
+                  : app.flag('eqOn', true)
+                  ? app.str('eqPreset', 'Flat')
+                  : 'Off',
+              onTap: () => showEqSheet(context),
+            ),
+            _NavRow(
+              'Sleep timer',
+              value: app.sleepLabel,
+              onTap: () => showSleepSheet(context),
+            ),
+          ]),
+          _Group('Audio quality', [
+            _NavRow(
+              'Streaming on Wi-Fi',
+              value: app.str('quality.wifi', 'Original'),
+              onTap: () => push(context, const _SubScreen('q-wifi')),
+            ),
+            _NavRow(
+              'Streaming on mobile data',
+              value: app.str('quality.cell', 'Opus 192'),
+              onTap: () => push(context, const _SubScreen('q-cell')),
+            ),
+            _NavRow(
+              'Downloads',
+              value: app.str('quality.dl', 'Original'),
+              onTap: () => push(context, const _SubScreen('q-dl')),
+            ),
+          ]),
+          _Group('Offline', [
+            _NavRow(
+              'Cache',
+              value: app.cacheLimit,
+              onTap: () => push(context, const _SubScreen('cache')),
+            ),
+            _NavRow(
+              'Downloaded music',
+              value: bytesLabel(app.downloadedBytes),
+              onTap: () => push(context, const _SubScreen('downloads')),
+            ),
+            _Toggle('Download on mobile data', 'cellDl'),
+          ]),
+          // The history is this device's, so it stays without an engine.
+          _Group(prefs != null ? 'Recommendations' : 'History', [
+            if (prefs != null) ...[
+              SwitchRow(
+                'Recommendations',
+                on: prefs.enabled,
+                onTap: () => app.setEnginePref(enabled: !prefs.enabled),
+              ),
+              SwitchRow(
+                'Learn from what I play',
+                on: prefs.learnPlays,
+                onTap: () => app.setEnginePref(learnPlays: !prefs.learnPlays),
+              ),
+              SwitchRow(
+                'Learn from tracks I skip',
+                on: prefs.learnSkips,
+                onTap: () => app.setEnginePref(learnSkips: !prefs.learnSkips),
+              ),
+              SwitchRow(
+                'Use my favourites and ratings',
+                on: prefs.learnFavourites,
+                onTap: () =>
+                    app.setEnginePref(learnFavourites: !prefs.learnFavourites),
+              ),
+            ],
+            if (app.has('outside'))
+              _Toggle(
+                'Suggest music outside my library',
+                'outside',
+                fallback: true,
+                sub: 'Shows previews and a wishlist',
               ),
             _NavRow(
-              'Add a server',
-              sub: 'Navidrome, Gonic, Airsonic, LMS…',
-              onTap: () => push(context, const _AddServer()),
+              'Listening history',
+              value: 'Export or clear',
+              onTap: () => push(context, const _SubScreen('history')),
             ),
           ]),
-        if (app.has('profiles'))
-          _Group('Profiles', [
-            // UNWIRED: profiles are sample data; the value would be the
-            // profile name.
-            _NavRow('Current profile', onTap: () => showProfilesSheet(context)),
-          ]),
-        _Group('Appearance', [
-          _NavRow(
-            'Theme',
-            value: _themeLabel(),
-            onTap: () => push(context, const _SubScreen('theme')),
-          ),
-          _Toggle('Colours from artwork', 'dynamic', fallback: true),
-        ]),
-        _Group('Playback', [
-          _Toggle(
-            'Volume normalisation',
-            'normalize',
-            fallback: true,
-            sub: 'ReplayGain, album mode',
-          ),
-          _NavRow(
-            'Equalizer',
-            value: !AppState.hasEq
-                ? 'Android only'
-                : app.flag('eqOn', true)
-                ? app.str('eqPreset', 'Flat')
-                : 'Off',
-            onTap: () => showEqSheet(context),
-          ),
-          _NavRow(
-            'Sleep timer',
-            value: app.sleepLabel,
-            onTap: () => showSleepSheet(context),
-          ),
-        ]),
-        _Group('Audio quality', [
-          _NavRow(
-            'Streaming on Wi-Fi',
-            value: app.str('quality.wifi', 'Original'),
-            onTap: () => push(context, const _SubScreen('q-wifi')),
-          ),
-          _NavRow(
-            'Streaming on mobile data',
-            value: app.str('quality.cell', 'Opus 192'),
-            onTap: () => push(context, const _SubScreen('q-cell')),
-          ),
-          _NavRow(
-            'Downloads',
-            value: app.str('quality.dl', 'Original'),
-            onTap: () => push(context, const _SubScreen('q-dl')),
-          ),
-        ]),
-        _Group('Offline', [
-          _NavRow(
-            'Cache',
-            value: app.cacheLimit,
-            onTap: () => push(context, const _SubScreen('cache')),
-          ),
-          _NavRow(
-            'Downloaded music',
-            value: bytesLabel(app.downloadedBytes),
-            onTap: () => push(context, const _SubScreen('downloads')),
-          ),
-          _Toggle('Download on mobile data', 'cellDl'),
-        ]),
-        // The history is this device's, so it stays without an engine.
-        _Group(prefs != null ? 'Recommendations' : 'History', [
-          if (prefs != null) ...[
-            SwitchRow(
-              'Recommendations',
-              on: prefs.enabled,
-              onTap: () => app.setEnginePref(enabled: !prefs.enabled),
-            ),
-            SwitchRow(
-              'Learn from what I play',
-              on: prefs.learnPlays,
-              onTap: () => app.setEnginePref(learnPlays: !prefs.learnPlays),
-            ),
-            SwitchRow(
-              'Learn from tracks I skip',
-              on: prefs.learnSkips,
-              onTap: () => app.setEnginePref(learnSkips: !prefs.learnSkips),
-            ),
-            SwitchRow(
-              'Use my favourites and ratings',
-              on: prefs.learnFavourites,
-              onTap: () =>
-                  app.setEnginePref(learnFavourites: !prefs.learnFavourites),
-            ),
-          ],
-          if (app.has('outside'))
-            _Toggle(
-              'Suggest music outside my library',
-              'outside',
-              fallback: true,
-              sub: 'Shows previews and a wishlist',
-            ),
-          _NavRow(
-            'Listening history',
-            value: 'Export or clear',
-            onTap: () => push(context, const _SubScreen('history')),
-          ),
-        ]),
-        // UNWIRED: remote control of this device is stored, nothing listens.
-        if (app.has('devices'))
-          _Group('Devices', [
+          // UNWIRED: remote control of this device is stored, nothing listens.
+          if (app.has('devices'))
+            _Group('Devices', [
+              _NavRow(
+                'Cast and connected devices',
+                value: 'This phone',
+                onTap: () => showDevicesSheet(context),
+              ),
+              _Toggle(
+                'Let my other devices control this one',
+                'remote',
+                fallback: true,
+              ),
+            ]),
+          _Group('About', [
             _NavRow(
-              'Cast and connected devices',
-              value: 'This phone',
-              onTap: () => showDevicesSheet(context),
-            ),
-            _Toggle(
-              'Let my other devices control this one',
-              'remote',
-              fallback: true,
+              'Undertone',
+              value: 'Version $_appVersion',
+              onTap: () => push(context, const _SubScreen('about')),
             ),
           ]),
-        _Group('About', [
-          _NavRow(
-            'Undertone',
-            value: 'Version $_appVersion',
-            onTap: () => push(context, const _SubScreen('about')),
-          ),
-        ]),
-      ],
+        ];
+      },
     );
   }
 }
