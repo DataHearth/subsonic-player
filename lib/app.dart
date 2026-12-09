@@ -553,6 +553,8 @@ class AppState extends ChangeNotifier with Offline {
     recordStation(station);
     _liveSet = among ?? [station];
     artColor = null;
+    // So the track that follows the station gets its colour again.
+    _artFor = null;
     _applyGain();
     notifyListeners();
     unawaited(player.play());

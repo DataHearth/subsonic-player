@@ -40,8 +40,9 @@ class _NowPlayingScreenState extends State<NowPlayingScreen> {
       builder: (context, _) {
         final tint = app.tint(t);
         final accent = app.dynamicColor ? tint.ink : t.acTx;
-        final song = app.current;
         final station = app.live;
+        // The queue stays behind a live station: its track is not playing.
+        final song = station != null ? null : app.current;
         return Scaffold(
           backgroundColor: t.bg,
           body: AnimatedContainer(

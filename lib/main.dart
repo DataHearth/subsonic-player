@@ -251,7 +251,7 @@ class MiniPlayer extends StatelessWidget {
                             child: Row(
                               children: [
                                 Cover(
-                                  song?.coverArt,
+                                  live != null ? null : song?.coverArt,
                                   size: 44,
                                   icon: live != null
                                       ? Icons.sensors_rounded

@@ -10,10 +10,12 @@ import 'package:shared_preferences/shared_preferences.dart';
 import 'package:subsonic_player/album.dart';
 import 'package:subsonic_player/app.dart';
 import 'package:subsonic_player/cache.dart';
+import 'package:subsonic_player/main.dart';
 import 'package:subsonic_player/now_playing.dart';
 import 'package:subsonic_player/queue.dart';
 import 'package:subsonic_player/subsonic.dart';
 import 'package:subsonic_player/theme.dart';
+import 'package:subsonic_player/widgets.dart';
 
 Json _ok(Json payload) => {
   'subsonic-response': {'status': 'ok', 'version': '1.16.1', ...payload},
@@ -207,6 +209,27 @@ void main() {
       await _moveTo(tester, 2);
       expect(_asks('getContinuation'), isEmpty);
       expect(_ids(), ['a', 'b', 'c']);
+    });
+
+    testWidgets('a live station shows no cover of the queue behind it', (
+      tester,
+    ) async {
+      _queue([
+        {..._song('a'), 'coverArt': 'al-1'},
+      ]);
+      app.live = Station.fromJson({
+        'id': 'st-1',
+        'name': 'Groove Salad',
+        'streamUrl': 'https://radio.example.org/groove',
+      });
+      for (final screen in [const MiniPlayer(), const NowPlayingScreen()]) {
+        await _pump(tester, screen);
+        expect(
+          tester.widgetList<Cover>(find.byType(Cover)).map((c) => c.artId),
+          [null],
+        );
+      }
+      expect(find.text('LIVE'), findsOneWidget);
     });
 
     testWidgets('nothing happens while a station is live', (tester) async {
