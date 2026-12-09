@@ -163,6 +163,28 @@ void main() {
     );
   });
 
+  testWidgets('pulling the home down asks the server again', (tester) async {
+    var asked = 0;
+    app.api = Subsonic(
+      base: 'https://music.example.org',
+      user: 'ann',
+      password: 'sesame',
+      client: MockClient((req) async {
+        asked++;
+        return http.Response(jsonEncode(_failed('Not found')), 200);
+      }),
+    );
+    await _pump(tester, const Pull(child: HomeScreen()));
+    final before = asked;
+    await tester.fling(
+      find.byType(RefreshIndicator),
+      const Offset(0, 400),
+      1000,
+    );
+    await tester.pumpAndSettle();
+    expect(asked, greaterThan(before));
+  });
+
   testWidgets(
     'home with the step-one engine shows its sections and not New to you',
     (tester) async {

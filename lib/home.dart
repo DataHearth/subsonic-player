@@ -80,6 +80,7 @@ class _HomeScreenState extends State<HomeScreen> with Refresh {
       // section comes back as a spinner of another height for a frame, which
       // jumps.
       builder: (context, _) => SingleChildScrollView(
+        physics: const AlwaysScrollableScrollPhysics(),
         padding: const EdgeInsets.fromLTRB(0, 8, 0, 24),
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.stretch,

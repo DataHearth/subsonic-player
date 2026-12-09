@@ -284,6 +284,7 @@ class _RadioScreenState extends State<RadioScreen> with Refresh {
       builder: (context, _) {
         final saved = _saved();
         return SingleChildScrollView(
+          physics: const AlwaysScrollableScrollPhysics(),
           padding: const EdgeInsets.fromLTRB(16, 8, 16, 24),
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.stretch,

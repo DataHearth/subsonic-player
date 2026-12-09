@@ -176,6 +176,7 @@ class _SearchScreenState extends State<SearchScreen> with Refresh {
     final t = UT.of(context);
     final searching = _hits != null;
     return CustomScrollView(
+      physics: const AlwaysScrollableScrollPhysics(),
       slivers: [
         SliverToBoxAdapter(
           child: Padding(

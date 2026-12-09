@@ -61,10 +61,10 @@ class Shell extends StatefulWidget {
 
 class _ShellState extends State<Shell> {
   static const _screens = <Widget>[
-    HomeScreen(),
-    SearchScreen(),
-    LibraryScreen(),
-    RadioScreen(),
+    Pull(child: HomeScreen()),
+    Pull(child: SearchScreen()),
+    Pull(child: LibraryScreen()),
+    Pull(child: RadioScreen()),
   ];
 
   /// Tabs are built on first visit, so a cold start loads Home only.

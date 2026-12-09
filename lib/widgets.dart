@@ -671,6 +671,30 @@ mixin Refresh<T extends StatefulWidget> on State<T> {
   }
 }
 
+/// Pulling [child]'s vertical scroll view down asks the server again, on
+/// every open screen. The scroll view needs [AlwaysScrollableScrollPhysics]
+/// to be pulled when its page is shorter than the screen.
+class Pull extends StatelessWidget {
+  const Pull({super.key, required this.child});
+  final Widget child;
+
+  @override
+  Widget build(BuildContext context) {
+    final t = UT.of(context);
+    return RefreshIndicator(
+      color: t.ac,
+      backgroundColor: t.s2,
+      onRefresh: () async {
+        app.fresh.value++;
+        // ponytail: the spinner shows for a fixed time, not until every
+        // screen has its answers.
+        await Future<void>.delayed(const Duration(milliseconds: 600));
+      },
+      child: child,
+    );
+  }
+}
+
 /// Spinner, then [builder]; a plain message when the request fails.
 class Loader<T> extends StatelessWidget {
   const Loader({super.key, required this.future, required this.builder});

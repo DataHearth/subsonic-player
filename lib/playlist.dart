@@ -125,11 +125,13 @@ class _PlaylistScreenState extends State<PlaylistScreen> with Refresh {
   @override
   Widget build(BuildContext context) => Loader<_Data>(
     future: _data,
-    builder: (_, data) => _Body(
-      data,
-      look: widget._look,
-      radio: widget.mix != null,
-      liked: widget.liked,
+    builder: (_, data) => Pull(
+      child: _Body(
+        data,
+        look: widget._look,
+        radio: widget.mix != null,
+        liked: widget.liked,
+      ),
     ),
   );
 }
@@ -197,6 +199,7 @@ class _Body extends StatelessWidget {
     return ListenableBuilder(
       listenable: app,
       builder: (context, _) => ListView(
+        physics: const AlwaysScrollableScrollPhysics(),
         padding: const EdgeInsets.only(bottom: 24),
         children: [
           AnimatedContainer(

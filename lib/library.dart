@@ -284,6 +284,7 @@ class _LibraryScreenState extends State<LibraryScreen> with Refresh {
 
   Widget _scroll(UT t) {
     return CustomScrollView(
+      physics: const AlwaysScrollableScrollPhysics(),
       slivers: [
         SliverToBoxAdapter(child: _header(t)),
         FutureBuilder<List<_Item>>(
