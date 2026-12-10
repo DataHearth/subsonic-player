@@ -115,9 +115,14 @@ class _ShellState extends State<Shell> {
                                 tabNavs[i].currentState?.maybePop(),
                             child: Navigator(
                               key: tabNavs[i],
+                              // The route is made once: its colour is read
+                              // from its own context so that it follows a
+                              // theme change.
                               onGenerateRoute: (_) => MaterialPageRoute<void>(
-                                builder: (_) =>
-                                    ColoredBox(color: t.bg, child: _screens[i]),
+                                builder: (context) => ColoredBox(
+                                  color: UT.of(context).bg,
+                                  child: _screens[i],
+                                ),
                               ),
                             ),
                           )

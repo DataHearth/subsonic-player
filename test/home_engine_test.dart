@@ -10,6 +10,7 @@ import 'package:shared_preferences/shared_preferences.dart';
 import 'package:subsonic_player/app.dart';
 import 'package:subsonic_player/home.dart';
 import 'package:subsonic_player/library.dart';
+import 'package:subsonic_player/main.dart';
 import 'package:subsonic_player/playlist.dart';
 import 'package:subsonic_player/settings.dart';
 import 'package:subsonic_player/subsonic.dart';
@@ -279,6 +280,29 @@ void main() {
     await _pump(tester, const HomeScreen());
     expect(find.text('Liked songs'), findsOneWidget);
     expect(find.text('Server error'), findsOneWidget);
+  });
+
+  testWidgets('a theme change repaints the page behind a tab', (tester) async {
+    Widget shell(ThemeMode mode) => MaterialApp(
+      scaffoldMessengerKey: messengerKey,
+      theme: buildTheme(Brightness.light),
+      darkTheme: buildTheme(Brightness.dark),
+      themeMode: mode,
+      home: const Shell(),
+    );
+    await tester.pumpWidget(shell(ThemeMode.light));
+    await tester.pumpAndSettle();
+    await tester.pumpWidget(shell(ThemeMode.dark));
+    await tester.pumpAndSettle();
+    final page = tester.widget<ColoredBox>(
+      find
+          .ancestor(
+            of: find.byType(HomeScreen),
+            matching: find.byType(ColoredBox),
+          )
+          .first,
+    );
+    expect(page.color, UT.darkTokens.bg);
   });
 
   testWidgets('opening a mix plays the server\'s songs', (tester) async {
