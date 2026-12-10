@@ -420,12 +420,14 @@ class Subsonic {
     file.writeAsStringSync(jsonEncode(answer));
   }
 
+  static const _patience = Duration(seconds: 20);
+
   Future<Json> _ask(String method, Map<String, Object?> params) async {
     final http.Response res;
     try {
-      res = await _http
-          .get(uri(method, params))
-          .timeout(const Duration(seconds: 20));
+      res = await _http.get(uri(method, params)).timeout(_patience);
+    } on TimeoutException {
+      throw Unreachable('no answer after ${_patience.inSeconds} s');
     } on Exception catch (e) {
       throw Unreachable(e);
     }

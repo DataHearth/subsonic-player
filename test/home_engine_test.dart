@@ -274,6 +274,13 @@ void main() {
     expect(find.byType(SnackBar), findsNothing);
   });
 
+  testWidgets('a failing recent albums call keeps Liked songs', (tester) async {
+    app.api = _server({'getAlbumList2': _failed('Server error')});
+    await _pump(tester, const HomeScreen());
+    expect(find.text('Liked songs'), findsOneWidget);
+    expect(find.text('Server error'), findsOneWidget);
+  });
+
   testWidgets('opening a mix plays the server\'s songs', (tester) async {
     await _pump(tester, const HomeScreen());
     await tester.tap(find.text('Power Metal'));

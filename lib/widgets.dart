@@ -820,9 +820,17 @@ class _RefreshPhysics extends ScrollPhysics {
 
 /// Spinner, then [builder]; a plain message when the request fails.
 class Loader<T> extends StatelessWidget {
-  const Loader({super.key, required this.future, required this.builder});
+  const Loader({
+    super.key,
+    required this.future,
+    required this.builder,
+    this.failed,
+  });
   final Future<T> future;
   final Widget Function(BuildContext, T) builder;
+
+  /// What to show around the error's text instead of the text alone.
+  final Widget Function(BuildContext, Widget message)? failed;
 
   @override
   Widget build(BuildContext context) {
@@ -831,10 +839,11 @@ class Loader<T> extends StatelessWidget {
       future: future,
       builder: (context, snap) {
         if (snap.hasError) {
-          return Padding(
+          final message = Padding(
             padding: const EdgeInsets.all(24),
             child: Text('${snap.error}', style: ts(14, 400, color: t.tx2)),
           );
+          return failed?.call(context, message) ?? message;
         }
         if (!snap.hasData) {
           return Padding(

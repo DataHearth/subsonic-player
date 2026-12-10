@@ -121,40 +121,44 @@ class _HomeScreenState extends State<HomeScreen> with Refresh {
     );
   }
 
-  Widget _quick(UT t) => Padding(
-    padding: const EdgeInsets.symmetric(horizontal: 16),
-    child: Loader<List<Album>>(
-      future: _recent,
-      builder: (context, albums) {
-        final tiles = <Widget>[
-          _QuickTile(
-            title: 'Liked songs',
-            onTap: () => push(context, const PlaylistScreen.liked()),
-            leading: Container(
-              color: t.ac,
-              alignment: Alignment.center,
-              child: Icon(Icons.favorite_rounded, size: 18, color: t.onAc),
-            ),
+  Widget _quick(UT t) {
+    Widget tiles(BuildContext context, List<Album> albums) => GridView.count(
+      crossAxisCount: 2,
+      mainAxisSpacing: 8,
+      crossAxisSpacing: 8,
+      mainAxisExtent: 56,
+      shrinkWrap: true,
+      physics: const NeverScrollableScrollPhysics(),
+      children: [
+        _QuickTile(
+          title: 'Liked songs',
+          onTap: () => push(context, const PlaylistScreen.liked()),
+          leading: Container(
+            color: t.ac,
+            alignment: Alignment.center,
+            child: Icon(Icons.favorite_rounded, size: 18, color: t.onAc),
           ),
-          for (final a in albums)
-            _QuickTile(
-              title: a.name,
-              onTap: () => push(context, AlbumScreen(a.id)),
-              leading: Cover(a.coverArt, size: 56, radius: 0),
-            ),
-        ];
-        return GridView.count(
-          crossAxisCount: 2,
-          mainAxisSpacing: 8,
-          crossAxisSpacing: 8,
-          mainAxisExtent: 56,
-          shrinkWrap: true,
-          physics: const NeverScrollableScrollPhysics(),
-          children: tiles,
-        );
-      },
-    ),
-  );
+        ),
+        for (final a in albums)
+          _QuickTile(
+            title: a.name,
+            onTap: () => push(context, AlbumScreen(a.id)),
+            leading: Cover(a.coverArt, size: 56, radius: 0),
+          ),
+      ],
+    );
+    return Padding(
+      padding: const EdgeInsets.symmetric(horizontal: 16),
+      child: Loader<List<Album>>(
+        future: _recent,
+        builder: tiles,
+        failed: (context, message) => Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [tiles(context, const []), message],
+        ),
+      ),
+    );
+  }
 
   Widget _discovery(UT t) {
     final level = app.engine!.prefs.discovery.clamp(0, 4);

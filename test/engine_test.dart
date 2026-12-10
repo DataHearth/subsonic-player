@@ -175,6 +175,28 @@ void main() {
     await expectLater(api.engine(), throwsA(isA<Unreachable>()));
   });
 
+  test(
+    'a server that does not answer in time is said in plain words',
+    () async {
+      final api = Subsonic(
+        base: 'https://music.example.org',
+        user: 'ann',
+        password: 'sesame',
+        client: MockClient((_) async => throw TimeoutException('slow')),
+      );
+      await expectLater(
+        api.ping(),
+        throwsA(
+          isA<Unreachable>().having(
+            (e) => e.message,
+            'message',
+            'Can’t reach the server (no answer after 20 s)',
+          ),
+        ),
+      );
+    },
+  );
+
   test('a gateway answering for a server that is down is not a server '
       'without an engine', () async {
     for (final down in [
