@@ -508,15 +508,18 @@ class AppState extends ChangeNotifier with Offline {
       coverImage(api!.coverUrl(art, size), '${api!.base} $art $size');
 
   /// [source] is the playlist the songs come from (a pack key), so the
-  /// library can tell when it was last played.
+  /// library can tell when it was last played. [radio] is what the engine's
+  /// radio that gave the songs was asked.
   Future<void> play(
     List<Song> songs, {
     int index = 0,
     String from = '',
     String? source,
+    RadioTuning? radio,
   }) async {
     if (songs.isEmpty || api == null) return;
     _playedFrom = source;
+    _radio = radio;
     live = null;
     _continuedAfter = null;
     queue = [...songs];
@@ -800,13 +803,20 @@ class AppState extends ChangeNotifier with Offline {
   /// The last track of the queue when the engine was asked to continue it.
   Song? _continuedAfter;
 
+  /// What the engine's radio the queue was started from was asked, null for
+  /// any other queue.
+  RadioTuning? _radio;
+
   /// Appends the engine's continuation when the last track of the queue
-  /// starts, at most once per queue end. A failure or an empty answer leaves
-  /// the queue as it is.
+  /// starts, at most once per queue end: more of the radio the queue was
+  /// started from, so that it stays on its seeds. A failure or an empty
+  /// answer leaves the queue as it is.
   Future<void> _continue() async {
     final server = api;
     final last = queue.lastOrNull;
-    if (server == null || live != null || !has('continuation')) return;
+    final radio = _radio;
+    if (server == null || live != null) return;
+    if (!has(radio == null ? 'continuation' : 'radio')) return;
     // A queue that repeats never ends; shuffled, it ends on the last track
     // of the play order, which upNext follows.
     if (last == null || upNext.isNotEmpty || repeat != LoopMode.off) return;
@@ -815,9 +825,11 @@ class AppState extends ChangeNotifier with Offline {
     final q = queue;
     final List<Song> more;
     try {
-      more = await server.continuation([
-        for (final s in q.skip(max(0, q.length - 50))) s.id,
-      ]);
+      more = radio == null
+          ? await server.continuation([
+              for (final s in q.skip(max(0, q.length - 50))) s.id,
+            ])
+          : await server.radio(radio, exclude: [for (final s in q) s.id]);
     } on Object {
       // A malformed answer throws a TypeError, not a SubsonicError.
       return;
@@ -857,7 +869,7 @@ class AppState extends ChangeNotifier with Offline {
     // real listening time if skips prove unreliable.
     final seconds = _heardTo.inSeconds;
     if (song != null && server != null && _learns && seconds >= 1) {
-      queuePlay(server.id, song.id, _heardSince, seconds);
+      queuePlay(server.id, song.id, _heardSince, seconds, song.context);
       unawaited(flushPlays(server));
     }
     dropPlaying();
@@ -874,7 +886,7 @@ class AppState extends ChangeNotifier with Offline {
     final seconds = _heardTo.inSeconds;
     if (song == null || server == null || !_learns || seconds < 1) return;
     _heardKept = seconds;
-    keepPlaying(server.id, song.id, _heardSince, seconds);
+    keepPlaying(server.id, song.id, _heardSince, seconds, song.context);
   }
 
   /// The player reached [position] in the current track.

@@ -1,0 +1,200 @@
+import 'dart:async';
+import 'dart:convert';
+import 'dart:io';
+
+import 'package:flutter/services.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:http/http.dart' as http;
+import 'package:http/testing.dart';
+import 'package:material_ui/material_ui.dart';
+import 'package:shared_preferences/shared_preferences.dart';
+import 'package:subsonic_player/app.dart';
+import 'package:subsonic_player/cache.dart';
+import 'package:subsonic_player/radio.dart';
+import 'package:subsonic_player/subsonic.dart';
+import 'package:subsonic_player/theme.dart';
+
+// Apart from continuation_test.dart, like play_order_test.dart: every test
+// here starts a queue, and the player's load waits for a platform the tests
+// do not have.
+
+Json _ok(Json payload) => {
+  'subsonic-response': {'status': 'ok', 'version': '1.16.1', ...payload},
+};
+
+Json _song(String id) => {
+  'id': id,
+  'title': 'Song $id',
+  'artist': 'Helloween',
+  'duration': 200,
+};
+
+/// Every request a fake server got.
+final asked = <Uri>[];
+
+String _method(Uri u) =>
+    u.path.replaceFirst('/rest/', '').replaceFirst(RegExp(r'\.view$'), '');
+
+Iterable<Uri> _asks(String method) => asked.where((u) => _method(u) == method);
+
+final _server = Subsonic(
+  base: 'https://music.example.org',
+  user: 'ann',
+  password: 'sesame',
+  client: MockClient((req) async {
+    asked.add(req.url);
+    final answer = switch (_method(req.url)) {
+      'undertone/getRadio' => _ok({
+        'radio': {
+          'song': [_song('d'), _song('e')],
+        },
+      }),
+      'undertone/getContinuation' => _ok({
+        'songs': {
+          'song': [_song('x')],
+        },
+      }),
+      'getSimilarSongs' => _ok({
+        'similarSongs': {
+          'song': [_song('s')],
+        },
+      }),
+      _ => _ok(const {}),
+    };
+    return http.Response(jsonEncode(answer), 200);
+  }),
+);
+
+Engine _engine(Set<String> features) =>
+    Engine(features, EnginePrefs.fromJson(const {'enabled': true}));
+
+const RadioTuning _tuning = (seeds: ['ar-1'], eras: [1980], discovery: 3);
+
+List<String> _ids() => [for (final s in app.queue) s.id];
+
+Future<void> _pump(WidgetTester tester, Widget screen) async {
+  tester.view
+    ..physicalSize = const Size(800, 4000)
+    ..devicePixelRatio = 1;
+  addTearDown(tester.view.reset);
+  await tester.pumpWidget(
+    MaterialApp(
+      scaffoldMessengerKey: messengerKey,
+      theme: buildTheme(Brightness.dark),
+      home: Scaffold(body: screen),
+    ),
+  );
+  await tester.pumpAndSettle();
+}
+
+/// Starts a queue of a, b, c on its last track.
+Future<void> _playToTheEnd(WidgetTester tester, {RadioTuning? radio}) async {
+  unawaited(
+    app.play(
+      [
+        for (final id in ['a', 'b', 'c']) Song.fromJson(_song(id)),
+      ],
+      index: 2,
+      radio: radio,
+    ),
+  );
+  await tester.pumpAndSettle();
+}
+
+void main() {
+  setUpAll(() async {
+    SharedPreferences.setMockInitialValues({
+      's.savedRadios': jsonEncode([
+        {
+          'name': 'Speed',
+          'seeds': [
+            {'id': 'ar-1', 'label': 'Helloween', 'art': null},
+            {'id': 'al-2', 'label': 'Keeper', 'art': null},
+          ],
+          'discovery': 4,
+          'energy': 'Driving',
+          'tempoMin': 150,
+          'tempoMax': 190,
+          'eras': ['80s', '00s'],
+          'outside': false,
+        },
+      ]),
+    });
+    app.prefs = await SharedPreferences.getInstance();
+    final dir = Directory.systemTemp.createTempSync('undertone-test');
+    TestWidgetsFlutterBinding.ensureInitialized();
+    TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
+        .setMockMethodCallHandler(
+          const MethodChannel('plugins.flutter.io/path_provider'),
+          (_) async => dir.path,
+        );
+    await initCache();
+  });
+
+  setUp(() {
+    asked.clear();
+    app
+      ..api = _server
+      ..engine = _engine(const {'continuation', 'radio'})
+      ..live = null;
+  });
+
+  testWidgets('a radio that runs out asks for more of itself', (tester) async {
+    await _pump(tester, const SizedBox());
+    await _playToTheEnd(tester, radio: _tuning);
+    expect(_ids(), ['a', 'b', 'c', 'd', 'e']);
+    expect(_asks('undertone/getContinuation'), isEmpty);
+    final all = _asks('undertone/getRadio').single.queryParametersAll;
+    expect(all['seed'], ['ar-1']);
+    expect(all['era'], ['1980']);
+    expect(all['discovery'], ['3']);
+    expect(all['exclude'], ['a', 'b', 'c']);
+  });
+
+  testWidgets('any other queue is continued as before', (tester) async {
+    await _pump(tester, const SizedBox());
+    await _playToTheEnd(tester);
+    expect(_ids(), ['a', 'b', 'c', 'x']);
+    expect(_asks('undertone/getRadio'), isEmpty);
+  });
+
+  testWidgets('a radio is left as it is by an engine without radios', (
+    tester,
+  ) async {
+    app.engine = _engine(const {'continuation'});
+    await _pump(tester, const SizedBox());
+    await _playToTheEnd(tester, radio: _tuning);
+    expect(_ids(), ['a', 'b', 'c']);
+    expect(asked.where((u) => _method(u).startsWith('undertone/')), isEmpty);
+  });
+
+  testWidgets('the radio screen asks the engine for its radio', (tester) async {
+    await _pump(tester, const RadioScreen());
+    expect(find.text('Discovery'), findsOneWidget);
+    expect(find.text('Energy'), findsNothing);
+    await tester.tap(find.text('Speed'));
+    await tester.pumpAndSettle();
+    expect(_asks('getSimilarSongs'), isEmpty);
+    final all = _asks('undertone/getRadio').single.queryParametersAll;
+    expect(all['seed'], ['ar-1', 'al-2']);
+    expect(all['era'], ['1980', '2000']);
+    expect(all['discovery'], ['4']);
+    expect(all.containsKey('exclude'), isFalse);
+    expect(_ids(), ['d', 'e']);
+  });
+
+  testWidgets('without the engine\'s radio the screen asks for similar '
+      'songs', (tester) async {
+    app.engine = _engine(const {});
+    await _pump(tester, const RadioScreen());
+    expect(find.text('Discovery'), findsNothing);
+    await tester.tap(find.text('Speed'));
+    await tester.pumpAndSettle();
+    expect(_asks('undertone/getRadio'), isEmpty);
+    expect(_asks('getSimilarSongs').map((u) => u.queryParameters['id']), [
+      'ar-1',
+      'al-2',
+    ]);
+    expect(_ids(), ['s']);
+  });
+}

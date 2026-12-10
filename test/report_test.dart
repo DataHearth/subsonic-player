@@ -11,6 +11,7 @@ import 'package:material_ui/material_ui.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:subsonic_player/app.dart';
 import 'package:subsonic_player/cache.dart';
+import 'package:subsonic_player/offline.dart';
 import 'package:subsonic_player/settings.dart';
 import 'package:subsonic_player/subsonic.dart';
 import 'package:subsonic_player/theme.dart';
@@ -174,9 +175,43 @@ void main() {
         expect(q['id'], 'a');
         expect(int.parse(q['time']!), inInclusiveRange(before, after));
         expect(q['played'], '200');
+        expect(q.containsKey('context'), isFalse);
         expect(_lines(), isEmpty);
       },
     );
+
+    testWidgets('a song of a radio is reported as one', (tester) async {
+      app
+        ..queue = [
+          Song.fromJson(_song('r'), context: 'radio'),
+          Song.fromJson(_song('b')),
+        ]
+        ..index = -1
+        ..indexChanged(0);
+      await _pump(tester, const SizedBox());
+      app.positionChanged(const Duration(seconds: 12));
+      await _moveTo(tester, 1);
+      expect(_reports().single.queryParameters['context'], 'radio');
+    });
+
+    testWidgets('the songs of a mix are reported as such, the songs of a '
+        'playlist are not', (tester) async {
+      final songs = [Song.fromJson(_song('m')), Song.fromJson(_song('n'))];
+      await _pump(tester, const SizedBox());
+      for (final (key, context) in [
+        ('mix:daily-1', 'mix'),
+        ('playlist:7', null),
+      ]) {
+        asked.clear();
+        app
+          ..queue = Pack.list(key, 'Power Metal', songs).songs
+          ..index = -1
+          ..indexChanged(0);
+        app.positionChanged(const Duration(seconds: 12));
+        await _moveTo(tester, 1);
+        expect(_reports().single.queryParameters['context'], context);
+      }
+    });
 
     testWidgets('a track left after 12 seconds is reported with 12', (
       tester,
@@ -308,6 +343,33 @@ void main() {
       expect(_lines(), hasLength(2));
     });
 
+    test('a kept play keeps what recommended its song', () async {
+      var online = false;
+      final api = _server(reachable: () => online);
+      app.queuePlay(api.id, 'a', DateTime(2026, 12, 1), 60, 'continuation');
+      await app.flushPlays(api);
+      expect((jsonDecode(_lines().single) as Json)['context'], 'continuation');
+
+      online = true;
+      asked.clear();
+      await app.flushPlays(api);
+      expect(_reports().single.queryParameters['context'], 'continuation');
+      expect(_lines(), isEmpty);
+    });
+
+    test('a play kept before plays had a context is sent', () async {
+      final api = _server();
+      _pending.writeAsStringSync(
+        '${jsonEncode({'server': api.id, 'id': 'old', 'time': 1764547200000, 'played': 60})}\n',
+      );
+      await app.flushPlays(api);
+      final q = _reports().single.queryParameters;
+      expect(q['id'], 'old');
+      expect(q['played'], '60');
+      expect(q.containsKey('context'), isFalse);
+      expect(_lines(), isEmpty);
+    });
+
     test('a corrupt line is dropped and the rest are sent', () async {
       final api = _server();
       app.queuePlay(api.id, 'a', DateTime(2026, 12, 1, 10), 60);
@@ -402,7 +464,21 @@ void main() {
       final play = jsonDecode(_lines().single) as Json;
       expect(play['id'], 'a');
       expect(play['played'], 30);
+      expect(play.containsKey('context'), isFalse);
       expect(_playing.existsSync(), isFalse);
+    });
+
+    testWidgets('a mix track playing when the app is killed keeps its mix', (
+      tester,
+    ) async {
+      app
+        ..queue = [Song.fromJson(_song('m'), context: 'mix')]
+        ..index = -1
+        ..indexChanged(0);
+      await _pump(tester, const SizedBox());
+      app.positionChanged(const Duration(seconds: 30));
+      app.recoverPlaying();
+      expect((jsonDecode(_lines().single) as Json)['context'], 'mix');
     });
 
     test('plays of another server stay in the file', () async {

@@ -42,7 +42,8 @@ class Pack {
         j['data'] as Json,
       );
 
-  /// `album:<id>`, `playlist:<id>`, `song:<id>` or `liked`.
+  /// `album:<id>`, `playlist:<id>`, `song:<id>`, `liked`, or `mix:<id>` for
+  /// one of the engine's mixes.
   final String key;
 
   /// "Album", "Playlist" or "Song", as shown in the list of downloads.
@@ -54,7 +55,7 @@ class Pack {
 
   late final List<Song> songs = [
     for (final s in (data['song'] ?? data['entry']) as List? ?? const [])
-      Song.fromJson(s as Json),
+      Song.fromJson(s as Json, context: key.startsWith('mix:') ? 'mix' : null),
   ];
 
   Json toJson() => {'key': key, 'kind': kind, 'title': title, 'data': data};
@@ -357,14 +358,16 @@ mixin Offline on ChangeNotifier {
   }
 
   /// Keeps a play of song [id] on the server whose [Subsonic.id] is
-  /// [server], until [flushPlays] sends it to the engine.
+  /// [server], until [flushPlays] sends it to the engine. [context] is
+  /// [Song.context].
   void queuePlay(
     String server,
     String id,
     DateTime started,
-    int playedSeconds,
-  ) {
-    final line = _playLine(server, id, started, playedSeconds);
+    int playedSeconds, [
+    String? context,
+  ]) {
+    final line = _playLine(server, id, started, playedSeconds, context);
     final file = _pendingFile;
     if (file == null) {
       _pendingInMemory.add(line);
@@ -378,13 +381,19 @@ mixin Offline on ChangeNotifier {
     }
   }
 
-  String _playLine(String server, String id, DateTime started, int played) =>
-      jsonEncode({
-        'server': server,
-        'id': id,
-        'time': started.millisecondsSinceEpoch,
-        'played': played,
-      });
+  String _playLine(
+    String server,
+    String id,
+    DateTime started,
+    int played,
+    String? context,
+  ) => jsonEncode({
+    'server': server,
+    'id': id,
+    'time': started.millisecondsSinceEpoch,
+    'played': played,
+    'context': ?context,
+  });
 
   bool _endsLine(File file) {
     final f = file.openSync();
@@ -402,8 +411,15 @@ mixin Offline on ChangeNotifier {
   /// mid-track still reports it; null in a browser.
   File? _playingFile;
 
-  void keepPlaying(String server, String id, DateTime started, int played) =>
-      _playingFile?.writeAsStringSync(_playLine(server, id, started, played));
+  void keepPlaying(
+    String server,
+    String id,
+    DateTime started,
+    int played,
+    String? context,
+  ) => _playingFile?.writeAsStringSync(
+    _playLine(server, id, started, played, context),
+  );
 
   void dropPlaying() {
     final file = _playingFile;
@@ -422,6 +438,7 @@ mixin Offline on ChangeNotifier {
         play.id,
         DateTime.fromMillisecondsSinceEpoch(play.time),
         play.played,
+        play.context,
       );
     }
     file.deleteSync();
@@ -435,6 +452,7 @@ mixin Offline on ChangeNotifier {
         id: j['id'] as String,
         time: j['time'] as int,
         played: j['played'] as int,
+        context: j['context'] as String?,
       );
     } on Object {
       return null;
@@ -505,6 +523,7 @@ mixin Offline on ChangeNotifier {
           play.id,
           started: DateTime.fromMillisecondsSinceEpoch(play.time),
           playedSeconds: play.played,
+          context: play.context,
         );
       } on SubsonicError catch (e) {
         // Out of reach, or code 0: the engine could not save, or its
@@ -521,4 +540,10 @@ mixin Offline on ChangeNotifier {
   }
 }
 
-typedef _Play = ({String server, String id, int time, int played});
+typedef _Play = ({
+  String server,
+  String id,
+  int time,
+  int played,
+  String? context,
+});

@@ -91,8 +91,8 @@ class RadioScreen extends StatefulWidget {
 
 class _RadioScreenState extends State<RadioScreen> with Refresh {
   List<_Seed> _seeds = [];
-  // UNWIRED: discovery level and energy have no server counterpart.
-  int _discovery = 2;
+  int _discovery = app.engine?.prefs.discovery ?? 2;
+  // UNWIRED: energy has no server counterpart.
   String _energy = 'Driving';
   int _tempoLo = 150, _tempoHi = 190;
   Set<String> _selectedEras = {'80s', '90s'};
@@ -193,8 +193,19 @@ class _RadioScreenState extends State<RadioScreen> with Refresh {
     _start();
   }
 
-  Future<List<Song>> _fetch() async {
+  /// What the engine's radio is asked; null without that engine, and
+  /// without a seed, which its radio cannot do without.
+  RadioTuning? get _tuning => app.has('radio') && _seeds.isNotEmpty
+      ? (
+          seeds: [for (final s in _seeds) s.id],
+          eras: [for (final e in _erasInOrder) _eras[e]!],
+          discovery: _discovery,
+        )
+      : null;
+
+  Future<List<Song>> _fetch(RadioTuning? tuning) async {
     final api = app.api!;
+    if (tuning != null) return api.radio(tuning);
     final songs = <String, Song>{};
     for (final s in _seeds) {
       for (final song in await api.similarSongs(s.id)) {
@@ -222,7 +233,8 @@ class _RadioScreenState extends State<RadioScreen> with Refresh {
     if (_starting) return;
     setState(() => _starting = true);
     try {
-      var songs = await _fetch();
+      final tuning = _tuning;
+      var songs = await _fetch(tuning);
       // UNWIRED: most servers do not report BPM, so the tempo range only
       // filters songs that carry one; songs without a BPM are kept.
       if (app.has('radios')) {
@@ -238,7 +250,7 @@ class _RadioScreenState extends State<RadioScreen> with Refresh {
       if (songs.isEmpty) {
         toast('No songs match this radio');
       } else {
-        await app.play(songs, from: 'Radio');
+        await app.play(songs, from: 'Radio', radio: tuning);
       }
     } on SubsonicError catch (e) {
       toast(e.message);
@@ -434,7 +446,7 @@ class _RadioScreenState extends State<RadioScreen> with Refresh {
     );
 
     return _card(t, gap: 18, [
-      if (app.has('radios')) ...[
+      if (app.has('radio') || app.has('radios'))
         Column(
           crossAxisAlignment: CrossAxisAlignment.stretch,
           spacing: 8,
@@ -470,6 +482,7 @@ class _RadioScreenState extends State<RadioScreen> with Refresh {
             ),
           ],
         ),
+      if (app.has('radios')) ...[
         Column(
           crossAxisAlignment: CrossAxisAlignment.stretch,
           spacing: 8,

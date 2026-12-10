@@ -384,6 +384,14 @@ void main() {
     expect(songs.last.isNew, isFalse);
   });
 
+  test('a mix is daily unless it says otherwise', () {
+    expect(ServerMix.fromJson({'id': 'daily-1'}).kind, 'daily');
+    expect(
+      ServerMix.fromJson({'id': 'on-repeat', 'kind': 'listening'}).kind,
+      'listening',
+    );
+  });
+
   test('mixes lists the heads', () async {
     final (api, _) = _server({
       'undertone/getMixes': _ok({
@@ -440,6 +448,7 @@ void main() {
     });
     final songs = await api.continuation(['a', 'b', 'c']);
     expect(songs.single.reason, 'More from Helloween');
+    expect(songs.single.context, 'continuation');
     final url = asked.single;
     expect(url.path, '/rest/undertone/getContinuation.view');
     expect(url.query, contains('id=a&id=b&id=c'));
@@ -456,6 +465,61 @@ void main() {
     expect(q['id'], 's1');
     expect(q['time'], '${started.millisecondsSinceEpoch}');
     expect(q['played'], '42');
+    expect(q.containsKey('context'), isFalse);
+  });
+
+  test('report play says what recommended the song', () async {
+    final (api, asked) = _server({'undertone/reportPlay': _ok({})});
+    await api.reportPlay(
+      's1',
+      started: DateTime.utc(2026, 12, 7),
+      playedSeconds: 42,
+      context: 'mix',
+    );
+    expect(asked.single.queryParameters['context'], 'mix');
+  });
+
+  test('radio sends its seeds, eras and discovery level', () async {
+    final (api, asked) = _server({
+      'undertone/getRadio': _ok({
+        'radio': {
+          'song': [
+            {
+              'id': 'd',
+              'undertone': {'reason': 'Similar to Helloween', 'new': true},
+            },
+          ],
+        },
+      }),
+    });
+    final songs = await api.radio((
+      seeds: ['ar-1', 's-2'],
+      eras: [1980, 1990],
+      discovery: 3,
+    ));
+    expect(songs.single.id, 'd');
+    expect(songs.single.context, 'radio');
+    final url = asked.single;
+    expect(url.path, '/rest/undertone/getRadio.view');
+    expect(url.queryParametersAll['seed'], ['ar-1', 's-2']);
+    expect(url.queryParametersAll['era'], ['1980', '1990']);
+    expect(url.queryParameters['discovery'], '3');
+    expect(url.queryParametersAll.containsKey('exclude'), isFalse);
+  });
+
+  test('more of a radio leaves out what it already gave', () async {
+    final (api, asked) = _server({
+      'undertone/getRadio': _ok({
+        'radio': {'song': const []},
+      }),
+    });
+    await api.radio(
+      (seeds: ['ar-1'], eras: const [], discovery: 2),
+      exclude: ['a', 'b'],
+    );
+    final all = asked.single.queryParametersAll;
+    expect(all['exclude'], ['a', 'b']);
+    expect(all.containsKey('era'), isFalse);
   });
 
   test('set preferences sends only what changed', () async {

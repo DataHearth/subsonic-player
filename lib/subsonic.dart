@@ -27,7 +27,7 @@ List<T> _list<T>(Object? v, T Function(Json) f) => [
 ];
 
 class Song {
-  Song.fromJson(Json j)
+  Song.fromJson(Json j, {this.context})
     : json = j,
       id = '${j['id']}',
       title = j['title'] as String? ?? '',
@@ -66,6 +66,10 @@ class Song {
   /// ReplayGain in dB (OpenSubsonic), the album's or else the track's.
   final double? gain;
   bool starred;
+
+  /// What of the engine's recommended this song: `mix`, `continuation` or
+  /// `radio`. Null when the user chose it.
+  final String? context;
 
   /// Why the engine recommended this song ("Similar to Helloween").
   String? get reason => (json['undertone'] as Json?)?['reason'] as String?;
@@ -198,10 +202,16 @@ class Engine {
   final EnginePrefs prefs;
 }
 
-/// One of the engine's daily mixes.
+/// What a radio of the engine is made from: [seeds] are song, album or
+/// artist ids, [eras] the first years of the decades to stay within,
+/// [discovery] goes from 0 to 4.
+typedef RadioTuning = ({List<String> seeds, List<int> eras, int discovery});
+
+/// One of the engine's mixes.
 class ServerMix {
   ServerMix.fromJson(Json j)
     : id = '${j['id']}',
+      kind = j['kind'] as String? ?? 'daily',
       name = j['name'] as String? ?? '',
       subtitle = j['subtitle'] as String? ?? '',
       coverArt = j['coverArt']?.toString(),
@@ -211,6 +221,10 @@ class ServerMix {
           0;
 
   final String id, name, subtitle;
+
+  /// `daily`, a numbered mix, or `listening`, one of the user's own plays
+  /// with a fixed name.
+  final String kind;
   final String? coverArt;
   final int songCount;
 }
@@ -773,17 +787,36 @@ class Subsonic {
           'count': count,
         }))['songs']
         as Json?)?['song'],
-    Song.fromJson,
+    (j) => Song.fromJson(j, context: 'continuation'),
   );
 
+  /// More of the same radio is asked with the songs it already gave in
+  /// [exclude].
+  Future<List<Song>> radio(
+    RadioTuning tuning, {
+    List<String> exclude = const [],
+  }) async => _list(
+    ((await call('undertone/getRadio', {
+          'seed': tuning.seeds,
+          'era': tuning.eras,
+          'discovery': tuning.discovery,
+          'exclude': exclude,
+        }))['radio']
+        as Json?)?['song'],
+    (j) => Song.fromJson(j, context: 'radio'),
+  );
+
+  /// [context] is [Song.context].
   Future<void> reportPlay(
     String id, {
     required DateTime started,
     required int playedSeconds,
+    String? context,
   }) => call('undertone/reportPlay', {
     'id': id,
     'time': started.millisecondsSinceEpoch,
     'played': playedSeconds,
+    'context': context,
   });
 
   /// Changes only what is given; answers every preference after the change.
