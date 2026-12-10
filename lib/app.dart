@@ -567,15 +567,48 @@ class AppState extends ChangeNotifier with Offline {
   Future<Album> _albumSongs(String id) async =>
       Album.fromJson(pack('album:$id')?.data ?? (await api!.album(id)).json);
 
-  /// Plays the artist's albums one after the other, as the server lists them.
+  /// The queue [playArtist] is still adding albums to.
+  List<Song>? _filling;
+
+  /// Plays the artist's albums one after the other, as the server lists
+  /// them. The first starts as soon as its songs are known; the others join
+  /// the queue behind it, in that order, as theirs arrive.
   Future<void> playArtist(Artist artist) async {
+    final albums = [for (final a in artist.albums) _albumSongs(a.id)..ignore()];
+    List<Song>? q;
     try {
-      final albums = await Future.wait([
-        for (final a in artist.albums) _albumSongs(a.id),
-      ]);
-      await play([for (final a in albums) ...a.songs], from: artist.name);
+      for (final album in albums) {
+        final songs = (await album).songs;
+        if (songs.isEmpty) continue;
+        if (q == null) {
+          unawaited(play(songs, from: artist.name));
+          q = _filling = queue;
+          continue;
+        }
+        // The user played something else meanwhile.
+        if (!identical(queue, q) || live != null) return;
+        q.addAll(songs);
+        notifyListeners();
+        // Not awaited: it ends only after the first album has loaded, and
+        // the player applies its playlist changes in the order they are made.
+        unawaited(player.addAudioSources([for (final s in songs) _source(s)]));
+      }
     } on SubsonicError catch (e) {
-      toast('Can’t play this: $e');
+      toast(
+        q == null
+            ? 'Can’t play this: $e'
+            : 'Can’t add the rest of ${artist.name}: $e',
+      );
+    } finally {
+      if (q != null && identical(_filling, q)) {
+        _filling = null;
+        // Held back while albums were still to come: the queue's real end
+        // may be the track playing now.
+        if (identical(queue, q)) {
+          _continuedAfter = null;
+          unawaited(_continue());
+        }
+      }
     }
   }
 
@@ -777,7 +810,7 @@ class AppState extends ChangeNotifier with Offline {
     // A queue that repeats never ends; shuffled, it ends on the last track
     // of the play order, which upNext follows.
     if (last == null || upNext.isNotEmpty || repeat != LoopMode.off) return;
-    if (identical(last, _continuedAfter)) return;
+    if (identical(last, _continuedAfter) || identical(queue, _filling)) return;
     _continuedAfter = last;
     final q = queue;
     final List<Song> more;
@@ -792,6 +825,9 @@ class AppState extends ChangeNotifier with Offline {
     // The user played something else, or added to the end, meanwhile.
     if (more.isEmpty || api != server || live != null) return;
     if (!identical(queue, q) || !identical(q.lastOrNull, last)) return;
+    // Asked from inside the play that started an artist, before the queue
+    // was known to be still filling.
+    if (identical(q, _filling)) return;
     // The player reports the last index for an instant when a queue replaces
     // a longer one that was further along; the real end asks again.
     if (upNext.isNotEmpty) {

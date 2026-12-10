@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
 
@@ -372,6 +373,81 @@ void main() {
     );
     expect(_ids(), ['k1', 'k1']);
     expect(app.from, 'Helloween');
+  });
+
+  group('an artist whose albums answer one at a time', () {
+    /// Answers `getAlbum` for [held] only once the completer it returns
+    /// completes.
+    Completer<void> hold(String held) {
+      final release = Completer<void>();
+      app.api = Subsonic(
+        base: 'https://music.example.org',
+        user: 'ann',
+        password: 'sesame',
+        client: MockClient((req) async {
+          final id = req.url.queryParameters['id'];
+          if (_method(req.url) != 'getAlbum') {
+            return http.Response(jsonEncode(_default(req.url)), 200);
+          }
+          if (id == held) await release.future;
+          return http.Response(
+            jsonEncode(
+              _ok({
+                'album': {
+                  'id': id,
+                  'song': [_song('$id-1'), _song('$id-2')],
+                },
+              }),
+            ),
+            200,
+          );
+        }),
+      );
+      return release;
+    }
+
+    testWidgets('the first album plays before the others are known', (
+      tester,
+    ) async {
+      final second = hold('al-2');
+      await _pump(tester, const ArtistScreen('ar-1'));
+      await tester.tap(find.text('Play'));
+      await tester.pumpAndSettle();
+      expect(_ids(), ['al-1-1', 'al-1-2']);
+
+      second.complete();
+      await tester.pumpAndSettle();
+      expect(_ids(), ['al-1-1', 'al-1-2', 'al-2-1', 'al-2-2']);
+    });
+
+    testWidgets('an album that answers first still waits its turn', (
+      tester,
+    ) async {
+      final first = hold('al-1');
+      await _pump(tester, const ArtistScreen('ar-1'));
+      await tester.tap(find.text('Play'));
+      await tester.pumpAndSettle();
+      expect(_ids(), ['a', 'b', 'c']);
+
+      first.complete();
+      await tester.pumpAndSettle();
+      expect(_ids(), ['al-1-1', 'al-1-2', 'al-2-1', 'al-2-2']);
+    });
+
+    testWidgets('another queue started meanwhile is left alone', (
+      tester,
+    ) async {
+      final second = hold('al-2');
+      await _pump(tester, const ArtistScreen('ar-1'));
+      await tester.tap(find.text('Play'));
+      await tester.pumpAndSettle();
+      unawaited(app.play([Song.fromJson(_song('x'))]));
+
+      second.complete();
+      await tester.pumpAndSettle();
+      expect(_ids().first, 'x');
+      expect(_ids(), isNot(contains('al-2-1')));
+    });
   });
 
   group('fans also play', () {
