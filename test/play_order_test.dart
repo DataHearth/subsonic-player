@@ -148,7 +148,7 @@ void main() {
     app.positionChanged(const Duration(seconds: 4));
     await _moveTo(tester, 2);
     expect(app.index, 0);
-    expect(asked, isEmpty);
+    expect(asked.where((u) => !u.path.contains('scrobble')), isEmpty);
   });
 
   test('songs added to a shuffled queue play after the others', () {

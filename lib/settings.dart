@@ -337,13 +337,6 @@ class _SubScreen extends StatelessWidget {
               since == null ? '–' : '${_months[since.month - 1]} ${since.year}',
             ),
           ]),
-          _Group(null, [
-            _Toggle(
-              'Send plays to ListenBrainz',
-              'scrobble',
-              sub: 'Scrobbling, like Last.fm',
-            ),
-          ]),
           _Actions([
             _Btn('Export as JSON', _BtnKind.secondary, () async {
               try {

@@ -78,6 +78,10 @@ Subsonic _server({
   }),
 );
 
+Iterable<Uri> _scrobbles() => asked.where(
+  (u) => _method(u) == 'scrobble' && u.queryParameters['submission'] == 'true',
+);
+
 Iterable<Uri> _reports() =>
     asked.where((u) => _method(u) == 'undertone/reportPlay');
 
@@ -148,7 +152,6 @@ void main() {
       ..indexChanged(0)
       ..api = _server()
       ..engine = _engine();
-    app.setFlag('scrobble', false);
     for (final f in [_pending, _playing]) {
       if (f.existsSync()) f.deleteSync();
     }
@@ -220,17 +223,20 @@ void main() {
       });
     }
 
-    for (final scrobble in [true, false]) {
-      testWidgets('the scrobble flag $scrobble changes nothing', (
-        tester,
-      ) async {
-        app.setFlag('scrobble', scrobble);
-        await _pump(tester, const SizedBox());
-        app.positionChanged(const Duration(seconds: 60));
-        await _moveTo(tester, 1);
-        expect(_reports().single.queryParameters['played'], '60');
-      });
-    }
+    testWidgets('a track heard past its half is scrobbled to the server', (
+      tester,
+    ) async {
+      app.engine = null;
+      await _pump(tester, const SizedBox());
+      await _moveTo(tester, 2);
+      app.positionChanged(const Duration(seconds: 99));
+      await tester.pumpAndSettle();
+      expect(_scrobbles(), isEmpty);
+      app.positionChanged(const Duration(seconds: 100));
+      app.positionChanged(const Duration(seconds: 101));
+      await tester.pumpAndSettle();
+      expect(_scrobbles().single.queryParameters['id'], 'c');
+    });
   });
 
   group('finding the engine', () {

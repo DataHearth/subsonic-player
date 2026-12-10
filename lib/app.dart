@@ -825,9 +825,7 @@ class AppState extends ChangeNotifier with Offline {
     if (song == null) return;
     unawaited(_prefetch());
     unawaited(_continue());
-    if (flag('scrobble')) {
-      api?.scrobble(song.id, submission: false).ignore();
-    }
+    api?.scrobble(song.id, submission: false).ignore();
     final art = song.coverArt;
     if (art == _artFor) return;
     _artFor = art;
@@ -856,7 +854,7 @@ class AppState extends ChangeNotifier with Offline {
     if (position.inSeconds * 2 >= song.duration) {
       _scrobbled = song.id;
       recordPlay(song, source: _playedFrom);
-      if (flag('scrobble')) api?.scrobble(song.id).ignore();
+      api?.scrobble(song.id).ignore();
     }
   }
 }
