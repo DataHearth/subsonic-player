@@ -58,6 +58,38 @@ final _twoMixes = _ok({
   },
 });
 
+final _onRepeat = {
+  'id': 'on-repeat',
+  'kind': 'listening',
+  'name': 'On repeat',
+  'subtitle': 'Your last 30 days',
+  'songCount': 2,
+};
+
+/// The listening mixes around a daily one, so that the order shown is the
+/// app's and not the answer's.
+final _listeningMixes = _ok({
+  'mixes': {
+    'mix': [
+      _onRepeat,
+      {
+        'id': 'daily-1',
+        'kind': 'daily',
+        'name': 'Power Metal',
+        'subtitle': 'Helloween, Gamma Ray, Stratovarius',
+        'songCount': 2,
+      },
+      {
+        'id': 'forgotten',
+        'kind': 'listening',
+        'name': 'Forgotten favourites',
+        'subtitle': 'Loved, not played since spring',
+        'songCount': 2,
+      },
+    ],
+  },
+});
+
 final _mix = _ok({
   'mix': {
     'id': 'daily-1',
@@ -254,6 +286,55 @@ void main() {
     expect(find.text('02'), findsOneWidget);
   });
 
+  testWidgets('a listening mix says so, without a number, after the daily '
+      'mixes and before the radios', (tester) async {
+    app
+      ..api = _server({'undertone/getMixes': _listeningMixes})
+      ..engine = Engine({
+        ..._stepOne,
+        'radios',
+      }, EnginePrefs.fromJson({'enabled': true}));
+    await _pump(tester, const HomeScreen());
+    expect(find.text('YOUR LISTENING'), findsNWidgets(2));
+    expect(find.text('DAILY MIX'), findsOneWidget);
+    expect(find.text('01'), findsOneWidget);
+    expect(
+      tester
+          .widgetList<MixBackdrop>(find.byType(MixBackdrop))
+          .map((b) => b.look.pattern)
+          .take(3),
+      [null, MixPattern.repeat, MixPattern.forgotten],
+    );
+    double x(String name) => tester.getTopLeft(find.text(name)).dx;
+    expect(x('Power Metal'), lessThan(x('On repeat')));
+    expect(x('On repeat'), lessThan(x('Forgotten favourites')));
+    expect(x('Forgotten favourites'), lessThan(x('Focus')));
+  });
+
+  testWidgets('the header of a listening mix says so, without a number', (
+    tester,
+  ) async {
+    await _pump(
+      tester,
+      PlaylistScreen.serverMix(ServerMix.fromJson(_onRepeat)),
+    );
+    expect(find.text('YOUR LISTENING'), findsOneWidget);
+    expect(find.text('01'), findsNothing);
+    expect(
+      tester.widget<MixBackdrop>(find.byType(MixBackdrop)).look.pattern,
+      MixPattern.repeat,
+    );
+  });
+
+  test('a listening mix of another id keeps one of the two looks', () {
+    MixLook look(String id) =>
+        MixLook.of(ServerMix.fromJson({'id': id, 'kind': 'listening'}));
+    expect(look('late-night').pattern, isNotNull);
+    expect(look('late-night').n, isNull);
+    expect(look('late-night').pattern, look('late-night').pattern);
+    expect(look('late-night').pattern, isNot(look('late-nighu').pattern));
+  });
+
   testWidgets('no mixes hides the section', (tester) async {
     app.api = _server({
       'undertone/getMixes': _ok({
@@ -407,6 +488,19 @@ void main() {
       find.text('Daily mix · Helloween, Gamma Ray, Stratovarius'),
       findsOneWidget,
     );
+  });
+
+  testWidgets('the library says which mixes are listening ones', (
+    tester,
+  ) async {
+    app.api = _server({'undertone/getMixes': _listeningMixes});
+    await _pump(tester, const LibraryScreen());
+    expect(find.text('Your listening · Your last 30 days'), findsOneWidget);
+    expect(
+      find.text('Daily mix · Helloween, Gamma Ray, Stratovarius'),
+      findsOneWidget,
+    );
+    expect(find.text('01'), findsOneWidget);
   });
 
   testWidgets('the library without the feature lists no mixes', (tester) async {

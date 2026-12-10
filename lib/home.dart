@@ -307,10 +307,13 @@ class _HomeScreenState extends State<HomeScreen> with Refresh {
     builder: (context, snap) {
       final tiles = [
         if (app.has('mixes') && !snap.hasError)
-          for (final m in snap.data ?? const <ServerMix>[])
+          for (final m in [
+            ...?snap.data?.where((m) => m.kind != 'listening'),
+            ...?snap.data?.where((m) => m.kind == 'listening'),
+          ])
             _mixTile(
               t,
-              MixLook.daily(m),
+              MixLook.of(m),
               m.name,
               m.subtitle,
               PlaylistScreen.serverMix(m),
@@ -345,33 +348,40 @@ class _HomeScreenState extends State<HomeScreen> with Refresh {
               Container(
                 width: 148,
                 height: 148,
-                padding: const EdgeInsets.all(12),
+                clipBehavior: Clip.antiAlias,
                 decoration: BoxDecoration(
                   color: look.bg,
                   borderRadius: BorderRadius.circular(10),
                 ),
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                  children: [
-                    Text(
-                      look.eyebrow.toUpperCase(),
-                      style: ts(11, 700, color: look.ink, spacing: 1.2),
-                    ),
-                    if (look.n != null)
-                      Text(
-                        look.n!,
-                        style: ts(
-                          56,
-                          800,
-                          color: look.ink,
-                          display: true,
-                          height: 0.9,
+                child: MixBackdrop(
+                  look,
+                  unit: 10,
+                  child: Padding(
+                    padding: const EdgeInsets.all(12),
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                      children: [
+                        Text(
+                          look.eyebrow.toUpperCase(),
+                          style: ts(11, 700, color: look.ink, spacing: 1.2),
                         ),
-                      )
-                    else
-                      Icon(look.icon, size: 44, color: look.ink),
-                  ],
+                        if (look.n != null)
+                          Text(
+                            look.n!,
+                            style: ts(
+                              56,
+                              800,
+                              color: look.ink,
+                              display: true,
+                              height: 0.9,
+                            ),
+                          )
+                        else if (look.icon != null)
+                          Icon(look.icon, size: 44, color: look.ink),
+                      ],
+                    ),
+                  ),
                 ),
               ),
               const SizedBox(height: 6),

@@ -36,7 +36,7 @@ class _Item {
   final String? artId;
   final bool pinned, liked, radio;
 
-  /// A daily mix or tuned radio, drawn as its coloured tile.
+  /// A mix or tuned radio, drawn as its coloured tile.
   final MixLook? look;
   final DateTime? played, created;
 
@@ -176,14 +176,14 @@ class _LibraryScreenState extends State<LibraryScreen> with Refresh {
           played: app.playedAt('station:${s.id}'),
           radio: true,
         ),
-      for (final m in daily)
+      for (final (m, look) in daily.map((m) => (m, MixLook.of(m))))
         _Item(
           i++,
           _Kind.playlist,
           m.name,
-          'Daily mix · ${m.subtitle}',
+          '${look.eyebrow} · ${m.subtitle}',
           () => push(context, PlaylistScreen.serverMix(m)),
-          look: MixLook.daily(m),
+          look: look,
           played: app.playedAt('mix:${m.id}'),
         ),
       // UNWIRED: the tuned radios are the sample ones of the home.
@@ -508,19 +508,26 @@ class _Tile extends StatelessWidget {
     if (mix != null) {
       art = ColoredBox(
         color: mix.bg,
-        child: Center(
-          child: mix.n != null
-              ? Text(
-                  mix.n!,
-                  style: ts(
-                    iconSize,
-                    800,
-                    display: true,
-                    height: 1,
-                    color: mix.ink,
-                  ),
-                )
-              : Icon(mix.icon, size: iconSize + 2, color: mix.ink),
+        child: MixBackdrop(
+          mix,
+          unit: 6,
+          fill: 0.6,
+          child: Center(
+            child: mix.n != null
+                ? Text(
+                    mix.n!,
+                    style: ts(
+                      iconSize,
+                      800,
+                      display: true,
+                      height: 1,
+                      color: mix.ink,
+                    ),
+                  )
+                : mix.icon != null
+                ? Icon(mix.icon, size: iconSize + 2, color: mix.ink)
+                : null,
+          ),
         ),
       );
     } else if (it.liked) {

@@ -39,7 +39,7 @@ class PlaylistScreen extends StatefulWidget {
       liked = false,
       serverMix = null;
 
-  /// One of the engine's daily mixes.
+  /// One of the engine's mixes.
   const PlaylistScreen.serverMix(ServerMix this.serverMix, {super.key})
     : id = null,
       liked = false,
@@ -51,7 +51,7 @@ class PlaylistScreen extends StatefulWidget {
   final ServerMix? serverMix;
 
   MixLook? get _look => switch (serverMix) {
-    final m? => MixLook.daily(m),
+    final m? => MixLook.of(m),
     _ => mix?.look,
   };
 
@@ -161,23 +161,35 @@ class _Body extends StatelessWidget {
     if (m != null) {
       return Container(
         color: m.bg,
-        padding: const EdgeInsets.all(18),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          mainAxisAlignment: MainAxisAlignment.spaceBetween,
-          children: [
-            Text(
-              m.eyebrow.toUpperCase(),
-              style: ts(13, 700, color: m.ink, spacing: 1.4),
+        child: MixBackdrop(
+          m,
+          unit: 14,
+          child: Padding(
+            padding: const EdgeInsets.all(18),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              mainAxisAlignment: MainAxisAlignment.spaceBetween,
+              children: [
+                Text(
+                  m.eyebrow.toUpperCase(),
+                  style: ts(13, 700, color: m.ink, spacing: 1.4),
+                ),
+                if (m.n != null)
+                  Text(
+                    m.n!,
+                    style: ts(
+                      96,
+                      800,
+                      display: true,
+                      height: 0.85,
+                      color: m.ink,
+                    ),
+                  )
+                else if (m.icon != null)
+                  Icon(m.icon, size: 72, color: m.ink),
+              ],
             ),
-            if (m.n != null)
-              Text(
-                m.n!,
-                style: ts(96, 800, display: true, height: 0.85, color: m.ink),
-              )
-            else
-              Icon(m.icon, size: 72, color: m.ink),
-          ],
+          ),
         ),
       );
     }

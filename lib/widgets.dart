@@ -1,4 +1,5 @@
 import 'dart:math';
+import 'dart:ui' as ui;
 
 import 'package:material_ui/material_ui.dart';
 
@@ -307,20 +308,46 @@ class Cover extends StatelessWidget {
   }
 }
 
-/// How a daily mix or a tuned radio is drawn: a square of [bg] with [ink] on
-/// it, and a number for a daily mix or an icon for a radio.
-class MixLook {
-  const MixLook.radio(this.bg, this.ink, IconData this.icon) : n = null;
+/// The two patterns of the canvas' listening mixes (`patStyle()`).
+enum MixPattern { repeat, forgotten }
 
-  /// The canvas' four daily-mix colours, cycling. The number is the one in
-  /// the engine's id (`daily-2`), which counts its mixes best first.
-  factory MixLook.daily(ServerMix mix) {
+/// How a mix or a tuned radio is drawn: a square of [bg] with [ink] on it,
+/// and a number for a daily mix, a pattern for a listening mix or an icon
+/// for a radio.
+class MixLook {
+  const MixLook.radio(this.bg, this.ink, IconData this.icon)
+    : n = null,
+      pattern = null;
+
+  /// A daily mix has the canvas' four daily-mix colours, cycling, and the
+  /// number in the engine's id (`daily-2`), which counts its mixes best
+  /// first. A listening mix has the look of `on-repeat` or `forgotten`; one
+  /// with another id takes either, always the same for that id.
+  factory MixLook.of(ServerMix mix) {
+    if (mix.kind == 'listening') {
+      final repeat = switch (mix.id) {
+        'on-repeat' => true,
+        'forgotten' => false,
+        final id => id.codeUnits.fold(0, (sum, c) => sum + c).isEven,
+      };
+      return repeat
+          ? const MixLook._(
+              Color(0xFF1F4E79),
+              Color(0xFFFFFFFF),
+              pattern: MixPattern.repeat,
+            )
+          : const MixLook._(
+              Color(0xFF6B2D5C),
+              Color(0xFFFFFFFF),
+              pattern: MixPattern.forgotten,
+            );
+    }
     final n = int.tryParse(RegExp(r'\d+$').stringMatch(mix.id) ?? '') ?? 1;
     final (bg, ink) = _dailyColors[(n - 1) % _dailyColors.length];
-    return MixLook._(bg, ink, '$n'.padLeft(2, '0'));
+    return MixLook._(bg, ink, n: '$n'.padLeft(2, '0'));
   }
 
-  const MixLook._(this.bg, this.ink, String this.n) : icon = null;
+  const MixLook._(this.bg, this.ink, {this.n, this.pattern}) : icon = null;
 
   static const _dailyColors = [
     (Color(0xFFD9573B), Color(0xFF1A0F0A)),
@@ -332,8 +359,98 @@ class MixLook {
   final Color bg, ink;
   final String? n;
   final IconData? icon;
-  bool get radio => n == null;
-  String get eyebrow => radio ? 'Radio' : 'Daily mix';
+  final MixPattern? pattern;
+  String get eyebrow => icon != null
+      ? 'Radio'
+      : pattern != null
+      ? 'Your listening'
+      : 'Daily mix';
+}
+
+/// The pattern of a listening mix behind [child], over the bottom [fill] of
+/// the tile; nothing for the other looks. [unit] is the pitch of the stripes
+/// or dots, which the canvas sets in proportion to the tile.
+class MixBackdrop extends StatelessWidget {
+  const MixBackdrop(
+    this.look, {
+    super.key,
+    required this.unit,
+    this.fill = 0.58,
+    this.child,
+  });
+  final MixLook look;
+  final double unit, fill;
+  final Widget? child;
+
+  @override
+  Widget build(BuildContext context) => CustomPaint(
+    painter: switch (look.pattern) {
+      final p? => _MixPatternPainter(p, unit, fill),
+      null => null,
+    },
+    child: child,
+  );
+}
+
+class _MixPatternPainter extends CustomPainter {
+  const _MixPatternPainter(this.pattern, this.unit, this.fill);
+  final MixPattern pattern;
+  final double unit, fill;
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    final area = Rect.fromLTRB(
+      0,
+      size.height * (1 - fill),
+      size.width,
+      size.height,
+    );
+    canvas.clipRect(area);
+    switch (pattern) {
+      case MixPattern.repeat:
+        final paint = Paint()..color = const Color(0xFFFF8A63);
+        for (var y = area.top; y < area.bottom; y += unit) {
+          canvas.drawRect(Rect.fromLTWH(0, y, size.width, unit * 0.4), paint);
+        }
+      case MixPattern.forgotten:
+        const dot = Color(0xFFF2C14E);
+        final r = unit * 0.22;
+        final paint = Paint()
+          ..shader = ui.Gradient.radial(
+            Offset.zero,
+            r,
+            [dot, dot, dot.withAlpha(0)],
+            [0, 0.16 / 0.22, 1],
+          );
+        canvas.saveLayer(area, Paint());
+        for (var y = area.top + unit / 2; y - r < area.bottom; y += unit) {
+          for (var x = unit / 2; x - r < area.right; x += unit) {
+            canvas
+              ..save()
+              ..translate(x, y)
+              ..drawCircle(Offset.zero, r, paint)
+              ..restore();
+          }
+        }
+        canvas
+          ..drawRect(
+            area,
+            Paint()
+              ..blendMode = BlendMode.dstIn
+              ..shader = ui.Gradient.linear(
+                area.topLeft,
+                area.bottomLeft,
+                const [Color(0x00000000), Color(0xFF000000)],
+                [0, 0.85],
+              ),
+          )
+          ..restore();
+    }
+  }
+
+  @override
+  bool shouldRepaint(_MixPatternPainter old) =>
+      old.pattern != pattern || old.unit != unit || old.fill != fill;
 }
 
 /// Filter chip (`chip()` in the canvas).
