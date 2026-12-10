@@ -360,6 +360,20 @@ void main() {
     });
   });
 
+  testWidgets('an artist without top songs plays its albums', (tester) async {
+    await _pump(tester, const ArtistScreen('ar-1'));
+    await tester.tap(find.text('Play'));
+    await tester.pumpAndSettle();
+    expect(
+      asked
+          .where((u) => _method(u) == 'getAlbum')
+          .map((u) => u.queryParameters['id']),
+      unorderedEquals(['al-1', 'al-2']),
+    );
+    expect(_ids(), ['k1', 'k1']);
+    expect(app.from, 'Helloween');
+  });
+
   group('fans also play', () {
     testWidgets('the album shows the server\'s similar albums', (tester) async {
       await _pump(tester, const AlbumScreen('al-1'));

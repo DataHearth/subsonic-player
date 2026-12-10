@@ -440,8 +440,13 @@ class _ArtistBody extends StatelessWidget {
   final Artist artist;
   final List<Song> top;
 
+  /// The top songs need an agent many servers lack: without them, the
+  /// artist's albums are what plays.
+  Future<void> _play() =>
+      top.isEmpty ? app.playArtist(artist) : app.play(top, from: artist.name);
+
   Future<void> _shuffle() async {
-    await app.play(top, from: artist.name);
+    await _play();
     if (!app.shuffle) await app.toggleShuffle();
   }
 
@@ -468,14 +473,14 @@ class _ArtistBody extends StatelessWidget {
                   '$count ${count == 1 ? 'album' : 'albums'}',
                   style: ts(13, 400, color: t.tx2),
                 ),
-                if (top.isNotEmpty) ...[
+                if (top.isNotEmpty || count > 0) ...[
                   const SizedBox(height: 14),
                   Row(
                     children: [
                       PillButton(
                         'Play',
                         icon: Icons.play_arrow_rounded,
-                        onTap: () => app.play(top, from: artist.name),
+                        onTap: _play,
                       ),
                       const SizedBox(width: 8),
                       PillButton(

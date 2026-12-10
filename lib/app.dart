@@ -556,9 +556,24 @@ class AppState extends ChangeNotifier with Offline {
 
   Future<void> playAlbum(String id) async {
     try {
-      final a = pack('album:$id')?.data ?? (await api!.album(id)).json;
-      final album = Album.fromJson(a);
+      final album = await _albumSongs(id);
       await play(album.songs, from: album.name);
+    } on SubsonicError catch (e) {
+      toast('Can’t play this: $e');
+    }
+  }
+
+  /// The album with its songs, from the device when it is downloaded.
+  Future<Album> _albumSongs(String id) async =>
+      Album.fromJson(pack('album:$id')?.data ?? (await api!.album(id)).json);
+
+  /// Plays the artist's albums one after the other, as the server lists them.
+  Future<void> playArtist(Artist artist) async {
+    try {
+      final albums = await Future.wait([
+        for (final a in artist.albums) _albumSongs(a.id),
+      ]);
+      await play([for (final a in albums) ...a.songs], from: artist.name);
     } on SubsonicError catch (e) {
       toast('Can’t play this: $e');
     }
