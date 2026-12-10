@@ -428,6 +428,10 @@ class Subsonic {
       res = await _http.get(uri(method, params)).timeout(_patience);
     } on TimeoutException {
       throw Unreachable('no answer after ${_patience.inSeconds} s');
+    } on http.ClientException catch (e) {
+      // Its toString adds the request's URL, which carries the credentials,
+      // and this text is shown on screen.
+      throw Unreachable(e.message);
     } on Exception catch (e) {
       throw Unreachable(e);
     }

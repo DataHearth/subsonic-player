@@ -197,6 +197,28 @@ void main() {
     },
   );
 
+  test('a failed request does not show its URL, which has the credentials', () {
+    final api = Subsonic(
+      base: 'https://music.example.org',
+      user: 'ann',
+      password: 'sesame',
+      client: MockClient(
+        (req) async =>
+            throw http.ClientException('Failed host lookup', req.url),
+      ),
+    );
+    expect(
+      api.ping(),
+      throwsA(
+        isA<Unreachable>().having(
+          (e) => e.message,
+          'message',
+          'Can’t reach the server (Failed host lookup)',
+        ),
+      ),
+    );
+  });
+
   test('a gateway answering for a server that is down is not a server '
       'without an engine', () async {
     for (final down in [
