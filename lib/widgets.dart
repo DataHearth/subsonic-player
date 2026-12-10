@@ -1,3 +1,5 @@
+import 'dart:math';
+
 import 'package:material_ui/material_ui.dart';
 
 import 'app.dart';
@@ -674,24 +676,145 @@ mixin Refresh<T extends StatefulWidget> on State<T> {
 /// Pulling [child]'s vertical scroll view down asks the server again, on
 /// every open screen. The scroll view needs [AlwaysScrollableScrollPhysics]
 /// to be pulled when its page is shorter than the screen.
-class Pull extends StatelessWidget {
+class Pull extends StatefulWidget {
   const Pull({super.key, required this.child});
   final Widget child;
 
   @override
+  State<Pull> createState() => _PullState();
+}
+
+class _PullState extends State<Pull> {
+  final _pulled = _Pulled();
+
+  /// The finger is down: the indicator follows it without easing.
+  bool _held = false;
+
+  Future<void> _released() async {
+    _held = false;
+    if (_pulled.busy) return;
+    if (_pulled.by.value < _pulled.arm) {
+      _pulled.by.value = 0;
+      return;
+    }
+    setState(() => _pulled.busy = true);
+    _pulled.by.value = _pulled.arm;
+    app.fresh.value++;
+    // ponytail: the spinner shows for a fixed time, not until every
+    // screen has its answers.
+    await Future<void>.delayed(const Duration(milliseconds: 600));
+    if (!mounted) return;
+    setState(() => _pulled.busy = false);
+    _pulled.by.value = 0;
+  }
+
+  @override
+  void dispose() {
+    _pulled.by.dispose();
+    super.dispose();
+  }
+
+  @override
   Widget build(BuildContext context) {
     final t = UT.of(context);
-    return RefreshIndicator(
-      color: t.ac,
-      backgroundColor: t.s2,
-      onRefresh: () async {
-        app.fresh.value++;
-        // ponytail: the spinner shows for a fixed time, not until every
-        // screen has its answers.
-        await Future<void>.delayed(const Duration(milliseconds: 600));
-      },
-      child: child,
+    final scrolling = ScrollConfiguration.of(context);
+    return Stack(
+      children: [
+        NotificationListener<OverscrollIndicatorNotification>(
+          onNotification: (n) {
+            // Neither the pull nor its way back is an overscroll to show.
+            if (n.depth == 0 && (n.leading || _pulled.back)) {
+              n.disallowIndicator();
+            }
+            return false;
+          },
+          child: NotificationListener<ScrollNotification>(
+            onNotification: (n) {
+              if (n.depth != 0) return false;
+              if (n is ScrollStartNotification) _held = true;
+              if (n is ScrollEndNotification) _released();
+              return false;
+            },
+            child: ScrollConfiguration(
+              behavior: scrolling.copyWith(
+                physics: _RefreshPhysics(
+                  _pulled,
+                  parent: scrolling.getScrollPhysics(context),
+                ),
+              ),
+              child: widget.child,
+            ),
+          ),
+        ),
+        // Not RefreshIndicator: once pulled far enough, its spinner stays
+        // down until the finger lets go, whatever way the finger goes.
+        ValueListenableBuilder(
+          valueListenable: _pulled.by,
+          builder: (context, by, _) => AnimatedPositioned(
+            duration: _held ? Duration.zero : const Duration(milliseconds: 200),
+            top: MediaQuery.paddingOf(context).top + by * .4 - 56,
+            left: 0,
+            right: 0,
+            child: Center(
+              child: RefreshProgressIndicator(
+                value: _pulled.busy ? null : min(by / _pulled.arm, 1) * .8,
+                color: t.ac,
+                backgroundColor: t.s2,
+              ),
+            ),
+          ),
+        ),
+      ],
     );
+  }
+}
+
+/// How far the top of the page is pulled down, as [_RefreshPhysics] counts it.
+class _Pulled {
+  final by = ValueNotifier<double>(0);
+
+  /// The pull that asks the server when the finger lets go.
+  double arm = 1;
+
+  /// The server is being asked: pulling does nothing more.
+  bool busy = false;
+
+  /// The last move gave some of the pull back.
+  bool back = false;
+}
+
+/// While the top of the page is pulled down, moving back up gives the pull
+/// back, and the indicator with it, before the page scrolls. Clamping
+/// physics alone scrolls the page at once and leaves the indicator out.
+class _RefreshPhysics extends ScrollPhysics {
+  const _RefreshPhysics(this.pulled, {super.parent});
+  final _Pulled pulled;
+
+  @override
+  _RefreshPhysics applyTo(ScrollPhysics? ancestor) =>
+      _RefreshPhysics(pulled, parent: buildParent(ancestor));
+
+  @override
+  double applyBoundaryConditions(ScrollMetrics position, double value) {
+    final over = super.applyBoundaryConditions(position, value);
+    if (position.axis != Axis.vertical || pulled.busy) return over;
+    pulled.back = false;
+    if (over < 0 && position.pixels <= position.minScrollExtent) {
+      // A quarter of the page asks the server; the little more the pull
+      // can hold is play, so the finger's last wobble does not cancel.
+      pulled.arm = position.viewportDimension * .25;
+      pulled.by.value = min(pulled.by.value - over, pulled.arm * 1.25);
+      return over;
+    }
+    final up = value - position.pixels;
+    if (up <= 0 || pulled.by.value <= 0) return over;
+    final given = min(up, pulled.by.value);
+    pulled.by.value -= given;
+    pulled.back = true;
+    // What is left of the move scrolls the page as it would have.
+    return given == up
+        ? given
+        : given + super.applyBoundaryConditions(position, value - given);
   }
 }
 

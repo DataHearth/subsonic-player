@@ -176,13 +176,21 @@ void main() {
     );
     await _pump(tester, const Pull(child: HomeScreen()));
     final before = asked;
-    await tester.fling(
-      find.byType(RefreshIndicator),
-      const Offset(0, 400),
-      1000,
-    );
+    await tester.fling(find.byType(Pull), const Offset(0, 400), 1000);
     await tester.pumpAndSettle();
     expect(asked, greaterThan(before));
+
+    final again = asked;
+    final finger = await tester.startGesture(
+      tester.getCenter(find.byType(Pull)),
+    );
+    for (var i = 0; i < 20; i++) {
+      await finger.moveBy(Offset(0, i < 16 ? 25 : -25));
+      await tester.pump();
+    }
+    await finger.up();
+    await tester.pumpAndSettle();
+    expect(asked, again, reason: 'the finger came back up before letting go');
   });
 
   testWidgets(
