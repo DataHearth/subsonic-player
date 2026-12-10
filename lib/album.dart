@@ -433,6 +433,14 @@ class _ArtistBody extends StatelessWidget {
     if (!app.shuffle) await app.toggleShuffle();
   }
 
+  Future<void> _radio() async {
+    try {
+      await app.startRadio(artist.id, artist.name);
+    } on SubsonicError catch (e) {
+      toast(e.message);
+    }
+  }
+
   @override
   Widget build(BuildContext context) {
     final t = UT.of(context);
@@ -456,25 +464,37 @@ class _ArtistBody extends StatelessWidget {
                   '$count ${count == 1 ? 'album' : 'albums'}',
                   style: ts(13, 400, color: t.tx2),
                 ),
-                if (count > 0) ...[
-                  const SizedBox(height: 14),
-                  Row(
-                    children: [
+                const SizedBox(height: 14),
+                Wrap(
+                  spacing: 8,
+                  runSpacing: 8,
+                  children: [
+                    // A pill fills the width it is given, and Wrap gives the
+                    // whole line.
+                    for (final pill in [
+                      if (count > 0) ...[
+                        PillButton(
+                          'Play',
+                          icon: Icons.play_arrow_rounded,
+                          onTap: () => app.playArtist(artist),
+                        ),
+                        PillButton(
+                          'Shuffle',
+                          icon: Icons.shuffle_rounded,
+                          filled: false,
+                          onTap: _shuffle,
+                        ),
+                      ],
                       PillButton(
-                        'Play',
-                        icon: Icons.play_arrow_rounded,
-                        onTap: () => app.playArtist(artist),
-                      ),
-                      const SizedBox(width: 8),
-                      PillButton(
-                        'Shuffle',
-                        icon: Icons.shuffle_rounded,
+                        'Radio',
+                        icon: Icons.sensors_rounded,
                         filled: false,
-                        onTap: _shuffle,
+                        onTap: _radio,
                       ),
-                    ],
-                  ),
-                ],
+                    ])
+                      IntrinsicWidth(child: pill),
+                  ],
+                ),
                 const SizedBox(height: 20),
                 Text('Albums', style: hSection(t)),
                 const SizedBox(height: 12),

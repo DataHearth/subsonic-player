@@ -8,11 +8,13 @@ import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:shared_preferences/shared_preferences.dart';
+import 'package:subsonic_player/album.dart';
 import 'package:subsonic_player/app.dart';
 import 'package:subsonic_player/cache.dart';
 import 'package:subsonic_player/radio.dart';
 import 'package:subsonic_player/subsonic.dart';
 import 'package:subsonic_player/theme.dart';
+import 'package:subsonic_player/widgets.dart';
 
 // Apart from continuation_test.dart, like play_order_test.dart: every test
 // here starts a queue, and the player's load waits for a platform the tests
@@ -40,6 +42,9 @@ Iterable<Uri> _asks(String method) => asked.where((u) => _method(u) == method);
 /// What the fake server's radio answers when nothing is excluded.
 var _firstBatch = ['d', 'e'];
 
+/// The error the fake server's radio answers with, when it has one.
+String? _radioError;
+
 final _server = Subsonic(
   base: 'https://music.example.org',
   user: 'ann',
@@ -47,6 +52,13 @@ final _server = Subsonic(
   client: MockClient((req) async {
     asked.add(req.url);
     final answer = switch (_method(req.url)) {
+      'undertone/getRadio' when _radioError != null => {
+        'subsonic-response': {
+          'status': 'failed',
+          'version': '1.16.1',
+          'error': {'code': 0, 'message': _radioError},
+        },
+      },
       'undertone/getRadio' => _ok({
         'radio': {
           'song': [
@@ -62,6 +74,9 @@ final _server = Subsonic(
         'songs': {
           'song': [_song('x')],
         },
+      }),
+      'getArtist' => _ok({
+        'artist': {'id': 'ar-1', 'name': 'Helloween'},
       }),
       'getSimilarSongs' => _ok({
         'similarSongs': {
@@ -158,6 +173,7 @@ void main() {
   setUp(() {
     asked.clear();
     _firstBatch = ['d', 'e'];
+    _radioError = null;
     app
       ..api = _server
       ..engine = _engine(const {'continuation', 'radio'})
@@ -222,6 +238,30 @@ void main() {
     expect(more['seed'], ['al-2']);
     expect(more['exclude'], ['m']);
     expect([for (final s in app.queue) s.context], everyElement('radio'));
+  });
+
+  testWidgets('Radio on an artist page asks the engine for the radio of '
+      'that artist', (tester) async {
+    await _pump(tester, const ArtistScreen('ar-1'));
+    expect(tester.getSize(find.byType(PillButton)).width, lessThan(200));
+    await tester.tap(find.text('Radio'));
+    await tester.pumpAndSettle();
+    expect(_asks('getSimilarSongs'), isEmpty);
+    expect(_asks('undertone/getRadio').first.queryParametersAll['seed'], [
+      'ar-1',
+    ]);
+    expect(app.from, 'Helloween radio');
+    expect([for (final s in app.queue) s.context], everyElement('radio'));
+  });
+
+  testWidgets('Radio on an artist page says why the engine gave no radio', (
+    tester,
+  ) async {
+    _radioError = 'The radio is out';
+    await _pump(tester, const ArtistScreen('ar-1'));
+    await tester.tap(find.text('Radio'));
+    await tester.pumpAndSettle();
+    expect(find.text('The radio is out'), findsOneWidget);
   });
 
   testWidgets('without the engine\'s radio, Start radio asks for similar '
