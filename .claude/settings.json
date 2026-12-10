@@ -1,8 +1,4 @@
 {
-  "enabledPlugins": {
-    "superpowers@superpowers-marketplace": true,
-    "dart-and-flutter@anthropic-plugin-directory": true
-  },
   "permissions": {
     "allow": [
       "Bash(flutter analyze:*)",
@@ -21,5 +17,9 @@
       "Bash(task format:*)",
       "Bash(task build:*)"
     ]
+  },
+  "enabledPlugins": {
+    "superpowers@superpowers-marketplace": true,
+    "dart-and-flutter@anthropic-plugin-directory": true
   }
 }
