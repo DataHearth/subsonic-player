@@ -540,16 +540,6 @@ class Subsonic {
   Future<Artist> artist(String id) async =>
       Artist.fromJson((await call('getArtist', {'id': id}))['artist'] as Json);
 
-  Future<List<Song>> topSongs(String artistName, {int count = 10}) async =>
-      _list(
-        ((await call('getTopSongs', {
-              'artist': artistName,
-              'count': count,
-            }))['topSongs']
-            as Json?)?['song'],
-        Song.fromJson,
-      );
-
   Future<List<Playlist>> playlists({bool kept = false}) async => _list(
     ((await call('getPlaylists', const {}, kept))['playlists']
         as Json?)?['playlist'],

@@ -361,7 +361,7 @@ void main() {
     });
   });
 
-  testWidgets('an artist without top songs plays its albums', (tester) async {
+  testWidgets('playing an artist plays its albums', (tester) async {
     await _pump(tester, const ArtistScreen('ar-1'));
     await tester.tap(find.text('Play'));
     await tester.pumpAndSettle();

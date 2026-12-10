@@ -415,38 +415,21 @@ class ArtistScreen extends StatefulWidget {
 }
 
 class _ArtistScreenState extends State<ArtistScreen> {
-  late final Future<(Artist, List<Song>)> _data = _load();
-
-  Future<(Artist, List<Song>)> _load() async {
-    final artist = await app.api!.artist(widget.id);
-    var top = <Song>[];
-    try {
-      top = await app.api!.topSongs(artist.name);
-    } on SubsonicError {
-      // Top songs need a last.fm-style agent on the server; many have none.
-    }
-    return (artist, top);
-  }
+  late final Future<Artist> _artist = app.api!.artist(widget.id);
 
   @override
-  Widget build(BuildContext context) => Loader<(Artist, List<Song>)>(
-    future: _data,
-    builder: (context, data) => _ArtistBody(data.$1, data.$2),
+  Widget build(BuildContext context) => Loader<Artist>(
+    future: _artist,
+    builder: (context, artist) => _ArtistBody(artist),
   );
 }
 
 class _ArtistBody extends StatelessWidget {
-  const _ArtistBody(this.artist, this.top);
+  const _ArtistBody(this.artist);
   final Artist artist;
-  final List<Song> top;
-
-  /// The top songs need an agent many servers lack: without them, the
-  /// artist's albums are what plays.
-  Future<void> _play() =>
-      top.isEmpty ? app.playArtist(artist) : app.play(top, from: artist.name);
 
   Future<void> _shuffle() async {
-    await _play();
+    await app.playArtist(artist);
     if (!app.shuffle) await app.toggleShuffle();
   }
 
@@ -473,14 +456,14 @@ class _ArtistBody extends StatelessWidget {
                   '$count ${count == 1 ? 'album' : 'albums'}',
                   style: ts(13, 400, color: t.tx2),
                 ),
-                if (top.isNotEmpty || count > 0) ...[
+                if (count > 0) ...[
                   const SizedBox(height: 14),
                   Row(
                     children: [
                       PillButton(
                         'Play',
                         icon: Icons.play_arrow_rounded,
-                        onTap: _play,
+                        onTap: () => app.playArtist(artist),
                       ),
                       const SizedBox(width: 8),
                       PillButton(
