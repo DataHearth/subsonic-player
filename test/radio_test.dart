@@ -65,8 +65,10 @@ final _server = Subsonic(
   }),
 );
 
-Engine _engine(Set<String> features) =>
-    Engine(features, EnginePrefs.fromJson(const {'enabled': true}));
+Engine _engine(Set<String> features, {int discovery = 2}) => Engine(
+  features,
+  EnginePrefs.fromJson({'enabled': true, 'discovery': discovery}),
+);
 
 const RadioTuning _tuning = (seeds: ['ar-1'], eras: [1980], discovery: 3);
 
@@ -112,10 +114,23 @@ void main() {
             {'id': 'al-2', 'label': 'Keeper', 'art': null},
           ],
           'discovery': 4,
+          'discoveryChosen': true,
           'energy': 'Driving',
           'tempoMin': 150,
           'tempoMax': 190,
           'eras': ['80s', '00s'],
+          'outside': false,
+        },
+        {
+          'name': 'Older',
+          'seeds': [
+            {'id': 'ar-1', 'label': 'Helloween', 'art': null},
+          ],
+          'discovery': 2,
+          'energy': 'Driving',
+          'tempoMin': 150,
+          'tempoMax': 190,
+          'eras': ['80s'],
           'outside': false,
         },
       ]),
@@ -170,7 +185,6 @@ void main() {
 
   testWidgets('the radio screen asks the engine for its radio', (tester) async {
     await _pump(tester, const RadioScreen());
-    expect(find.text('Discovery'), findsOneWidget);
     expect(find.text('Energy'), findsNothing);
     await tester.tap(find.text('Speed'));
     await tester.pumpAndSettle();
@@ -181,6 +195,38 @@ void main() {
     expect(all['discovery'], ['4']);
     expect(all.containsKey('exclude'), isFalse);
     expect(_ids(), ['d', 'e']);
+  });
+
+  testWidgets('a radio saved before its level could be chosen follows the '
+      'preference', (tester) async {
+    app.engine = _engine(const {'radio'}, discovery: 0);
+    await _pump(tester, const RadioScreen());
+    await tester.tap(find.text('Older'));
+    await tester.pumpAndSettle();
+    final all = _asks('undertone/getRadio').single.queryParametersAll;
+    expect(all['discovery'], ['0']);
+  });
+
+  testWidgets('a radio saved with its level shown keeps it', (tester) async {
+    await _pump(tester, const RadioScreen());
+    await tester.tap(find.text('Speed'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Save'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Save').last);
+    await tester.pumpAndSettle();
+    final saved = (jsonDecode(app.str('savedRadios', '[]')) as List).last;
+    expect(saved['discovery'], 4);
+    expect(saved['discoveryChosen'], isTrue);
+  });
+
+  testWidgets('the level shows only once a seed makes the engine\'s radio '
+      'use it', (tester) async {
+    await _pump(tester, const RadioScreen());
+    expect(find.text('Discovery'), findsNothing);
+    await tester.tap(find.text('Speed'));
+    await tester.pumpAndSettle();
+    expect(find.text('Discovery'), findsOneWidget);
   });
 
   testWidgets('without the engine\'s radio the screen asks for similar '

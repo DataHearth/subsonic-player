@@ -222,7 +222,7 @@ class ServerMix {
 
   final String id, name, subtitle;
 
-  /// `daily`, a numbered mix, or `listening`, one of the user's own plays
+  /// `daily`, a numbered mix, or `listening`, a mix of the user's own plays
   /// with a fixed name.
   final String kind;
   final String? coverArt;

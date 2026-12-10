@@ -162,6 +162,7 @@ class _RadioScreenState extends State<RadioScreen> with Refresh {
           for (final s in _seeds) {'id': s.id, 'label': s.label, 'art': s.art},
         ],
         'discovery': _discovery,
+        'discoveryChosen': _showsDiscovery,
         'energy': _energy,
         'tempoMin': _tempoLo,
         'tempoMax': _tempoHi,
@@ -183,7 +184,11 @@ class _RadioScreenState extends State<RadioScreen> with Refresh {
             art: s['art'] as String?,
           ),
       ];
-      _discovery = r['discovery'] as int;
+      // A radio saved before `discoveryChosen` existed always holds 2, the
+      // level of a control its user could not see.
+      _discovery = r['discoveryChosen'] == true
+          ? r['discovery'] as int
+          : app.engine?.prefs.discovery ?? 2;
       _energy = r['energy'] as String;
       _tempoLo = r['tempoMin'] as int;
       _tempoHi = r['tempoMax'] as int;
@@ -202,6 +207,8 @@ class _RadioScreenState extends State<RadioScreen> with Refresh {
           discovery: _discovery,
         )
       : null;
+
+  bool get _showsDiscovery => _tuning != null || app.has('radios');
 
   Future<List<Song>> _fetch(RadioTuning? tuning) async {
     final api = app.api!;
@@ -446,7 +453,7 @@ class _RadioScreenState extends State<RadioScreen> with Refresh {
     );
 
     return _card(t, gap: 18, [
-      if (app.has('radio') || app.has('radios'))
+      if (_showsDiscovery)
         Column(
           crossAxisAlignment: CrossAxisAlignment.stretch,
           spacing: 8,
