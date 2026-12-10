@@ -6,6 +6,7 @@ import 'dart:math';
 import 'package:connectivity_plus/connectivity_plus.dart';
 import 'package:flutter/foundation.dart';
 import 'package:just_audio/just_audio.dart';
+import 'package:just_audio_background/just_audio_background.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
@@ -436,8 +437,24 @@ class AppState extends ChangeNotifier with Offline {
 
   AudioSource _source(Song s) {
     final uri = streamUri(s, _quality);
-    if (kIsWeb) return AudioSource.uri(uri);
-    return _CachedSource(uri, _audioFile(s), s.contentType ?? 'audio/mpeg');
+    // What the system's media controls show for the track.
+    final tag = MediaItem(
+      id: s.id,
+      title: s.title,
+      artist: s.artist,
+      album: s.album,
+      duration: Duration(seconds: s.duration),
+      artUri: s.coverArt == null
+          ? null
+          : Uri.parse(api!.coverUrl(s.coverArt!, 512)),
+    );
+    if (kIsWeb) return AudioSource.uri(uri, tag: tag);
+    return _CachedSource(
+      uri,
+      _audioFile(s),
+      s.contentType ?? 'audio/mpeg',
+      tag,
+    );
   }
 
   /// Where [s] plays from: its download, or else the cache.
@@ -560,7 +577,10 @@ class AppState extends ChangeNotifier with Offline {
     unawaited(player.play());
     try {
       await player.setAudioSources([
-        AudioSource.uri(Uri.parse(station.streamUrl)),
+        AudioSource.uri(
+          Uri.parse(station.streamUrl),
+          tag: MediaItem(id: station.id, title: station.name),
+        ),
       ]);
     } on Exception catch (e) {
       if (identical(live, station)) {
@@ -892,7 +912,8 @@ String tracksMeta(int count, int seconds, {String noun = 'track'}) {
 /// Plays [file] once it is cached, and until then the download that fills it.
 // ignore: experimental_member_use
 class _CachedSource extends StreamAudioSource {
-  _CachedSource(this.url, this.file, this.type);
+  _CachedSource(this.url, this.file, this.type, MediaItem tag)
+    : super(tag: tag);
   final Uri url;
   final File file;
   final String type;

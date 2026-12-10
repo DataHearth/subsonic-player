@@ -1,3 +1,5 @@
+import 'package:flutter/foundation.dart';
+import 'package:just_audio_background/just_audio_background.dart';
 import 'package:material_ui/material_ui.dart';
 
 import 'app.dart';
@@ -13,6 +15,16 @@ import 'widgets.dart';
 
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
+  // The media session: controls in the notification, on the lock screen and
+  // on a headset, and playback kept alive in the background. Its plugin
+  // exists on Android only among the platforms built here.
+  if (!kIsWeb && defaultTargetPlatform == TargetPlatform.android) {
+    await JustAudioBackground.init(
+      androidNotificationChannelId: 'com.example.subsonic_player.playback',
+      androidNotificationChannelName: 'Playback',
+      androidNotificationOngoing: true,
+    );
+  }
   await app.init();
   runApp(const UndertoneApp());
 }
