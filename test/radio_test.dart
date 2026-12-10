@@ -37,6 +37,9 @@ String _method(Uri u) =>
 
 Iterable<Uri> _asks(String method) => asked.where((u) => _method(u) == method);
 
+/// What the fake server's radio answers when nothing is excluded.
+var _firstBatch = ['d', 'e'];
+
 final _server = Subsonic(
   base: 'https://music.example.org',
   user: 'ann',
@@ -46,7 +49,13 @@ final _server = Subsonic(
     final answer = switch (_method(req.url)) {
       'undertone/getRadio' => _ok({
         'radio': {
-          'song': [_song('d'), _song('e')],
+          'song': [
+            for (final id
+                in req.url.queryParametersAll.containsKey('exclude')
+                    ? ['d', 'e']
+                    : _firstBatch)
+              _song(id),
+          ],
         },
       }),
       'undertone/getContinuation' => _ok({
@@ -148,6 +157,7 @@ void main() {
 
   setUp(() {
     asked.clear();
+    _firstBatch = ['d', 'e'];
     app
       ..api = _server
       ..engine = _engine(const {'continuation', 'radio'})
@@ -164,6 +174,66 @@ void main() {
     expect(all['era'], ['1980']);
     expect(all['discovery'], ['3']);
     expect(all['exclude'], ['a', 'b', 'c']);
+  });
+
+  testWidgets('more of a radio leaves out the last hundred songs of its '
+      'queue at most', (tester) async {
+    await _pump(tester, const SizedBox());
+    final ids = [for (var i = 0; i < 130; i++) 'q$i'];
+    unawaited(
+      app.play(
+        [for (final id in ids) Song.fromJson(_song(id))],
+        index: ids.length - 1,
+        radio: _tuning,
+      ),
+    );
+    await tester.pumpAndSettle();
+    expect(
+      _asks('undertone/getRadio').single.queryParametersAll['exclude'],
+      ids.sublist(30),
+    );
+  });
+
+  testWidgets('Start radio on a song asks the engine for its radio, the '
+      'song leading', (tester) async {
+    app.engine = _engine(const {'radio'}, discovery: 1);
+    await _pump(tester, const SizedBox());
+    unawaited(app.startRadio('f', 'Song f', first: Song.fromJson(_song('f'))));
+    await tester.pumpAndSettle();
+    expect(_asks('getSimilarSongs'), isEmpty);
+    final all = _asks('undertone/getRadio').single.queryParametersAll;
+    expect(all['seed'], ['f']);
+    expect(all.containsKey('era'), isFalse);
+    expect(all['discovery'], ['1']);
+    expect(all.containsKey('exclude'), isFalse);
+    expect(_ids(), ['f', 'd', 'e']);
+    expect([for (final s in app.queue) s.context], [null, 'radio', 'radio']);
+  });
+
+  testWidgets('a radio started on an album asks for more of itself when it '
+      'runs out', (tester) async {
+    _firstBatch = ['m'];
+    await _pump(tester, const SizedBox());
+    unawaited(app.startRadio('al-2', 'Keeper'));
+    await tester.pumpAndSettle();
+    expect(_ids(), ['m', 'd', 'e']);
+    expect(_asks('undertone/getContinuation'), isEmpty);
+    final more = _asks('undertone/getRadio').last.queryParametersAll;
+    expect(more['seed'], ['al-2']);
+    expect(more['exclude'], ['m']);
+    expect([for (final s in app.queue) s.context], everyElement('radio'));
+  });
+
+  testWidgets('without the engine\'s radio, Start radio asks for similar '
+      'songs and its queue is continued as any other', (tester) async {
+    app.engine = _engine(const {'continuation'});
+    await _pump(tester, const SizedBox());
+    unawaited(app.startRadio('al-2', 'Keeper'));
+    await tester.pumpAndSettle();
+    expect(_asks('getSimilarSongs').single.queryParameters['id'], 'al-2');
+    expect(_asks('undertone/getRadio'), isEmpty);
+    expect(_ids(), ['s', 'x']);
+    expect(app.queue.first.context, isNull);
   });
 
   testWidgets('any other queue is continued as before', (tester) async {

@@ -641,6 +641,22 @@ class AppState extends ChangeNotifier with Offline {
     }
   }
 
+  /// What the engine's radio is asked for [seeds] (song, album or artist
+  /// ids); null without that engine, and without a seed, which its radio
+  /// cannot do without. Without a [discovery] level it follows the user's
+  /// preference.
+  RadioTuning? radioTuning(
+    List<String> seeds, {
+    List<int> eras = const [],
+    int? discovery,
+  }) => has('radio') && seeds.isNotEmpty
+      ? (
+          seeds: seeds,
+          eras: eras,
+          discovery: discovery ?? engine!.prefs.discovery,
+        )
+      : null;
+
   /// Plays music close to [id] (a song, album or artist id), [first] leading.
   Future<void> startRadio(
     String id,
@@ -648,22 +664,27 @@ class AppState extends ChangeNotifier with Offline {
     Song? first,
     String? genre,
   }) async {
-    // Similar songs come from a last.fm-style agent that many servers lack;
-    // without one they answer with nothing, or with an error.
+    final tuning = radioTuning([id]);
     var songs = <Song>[];
-    try {
-      songs = await api!.similarSongs(id);
-    } on SubsonicError {
-      // The genre below stands in.
-    }
-    if (songs.isEmpty && genre != null && genre.isNotEmpty) {
-      songs = await api!.randomSongs(genre: genre);
+    if (tuning != null) {
+      songs = await api!.radio(tuning);
+    } else {
+      // Similar songs come from a last.fm-style agent that many servers lack;
+      // without one they answer with nothing, or with an error.
+      try {
+        songs = await api!.similarSongs(id);
+      } on SubsonicError {
+        // The genre below stands in.
+      }
+      if (songs.isEmpty && genre != null && genre.isNotEmpty) {
+        songs = await api!.randomSongs(genre: genre);
+      }
     }
     songs = [?first, ...songs.where((s) => s.id != first?.id)];
     if (songs.length <= (first == null ? 0 : 1)) {
       toast('Nothing close to $title on this server');
     } else {
-      await play(songs, from: '$title radio');
+      await play(songs, from: '$title radio', radio: tuning);
     }
   }
 
@@ -829,7 +850,10 @@ class AppState extends ChangeNotifier with Offline {
           ? await server.continuation([
               for (final s in q.skip(max(0, q.length - 50))) s.id,
             ])
-          : await server.radio(radio, exclude: [for (final s in q) s.id]);
+          : await server.radio(
+              radio,
+              exclude: [for (final s in q.skip(max(0, q.length - 100))) s.id],
+            );
     } on Object {
       // A malformed answer throws a TypeError, not a SubsonicError.
       return;

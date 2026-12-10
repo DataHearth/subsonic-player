@@ -198,15 +198,11 @@ class _RadioScreenState extends State<RadioScreen> with Refresh {
     _start();
   }
 
-  /// What the engine's radio is asked; null without that engine, and
-  /// without a seed, which its radio cannot do without.
-  RadioTuning? get _tuning => app.has('radio') && _seeds.isNotEmpty
-      ? (
-          seeds: [for (final s in _seeds) s.id],
-          eras: [for (final e in _erasInOrder) _eras[e]!],
-          discovery: _discovery,
-        )
-      : null;
+  RadioTuning? get _tuning => app.radioTuning(
+    [for (final s in _seeds) s.id],
+    eras: [for (final e in _erasInOrder) _eras[e]!],
+    discovery: _discovery,
+  );
 
   bool get _showsDiscovery => _tuning != null || app.has('radios');
 
