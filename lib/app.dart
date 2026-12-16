@@ -570,7 +570,8 @@ class AppState extends ChangeNotifier with Offline {
   Future<Album> _albumSongs(String id) async =>
       Album.fromJson(pack('album:$id')?.data ?? (await api!.album(id)).json);
 
-  /// The queue [playArtist] is still adding albums to.
+  /// The queue [playArtist] is still adding albums to, or [shuffleArtist]
+  /// still loading.
   List<Song>? _filling;
 
   /// Plays the artist's albums one after the other, as the server lists
@@ -603,15 +604,59 @@ class AppState extends ChangeNotifier with Offline {
             : 'Can’t add the rest of ${artist.name}: $e',
       );
     } finally {
-      if (q != null && identical(_filling, q)) {
-        _filling = null;
-        // Held back while albums were still to come: the queue's real end
-        // may be the track playing now.
-        if (identical(queue, q)) {
-          _continuedAfter = null;
-          unawaited(_continue());
-        }
+      if (q != null) _filled(q);
+    }
+  }
+
+  /// Plays all the artist's songs in a random order, from a random one. It
+  /// waits for every album: the player shuffles what it loads, and plays what
+  /// is added later in order, after the rest.
+  Future<void> shuffleArtist(Artist artist) async {
+    final before = queue;
+    final station = live;
+    final songs = <Song>[];
+    SubsonicError? error;
+    for (final album in [
+      for (final a in artist.albums) _albumSongs(a.id)..ignore(),
+    ]) {
+      try {
+        songs.addAll((await album).songs);
+      } on SubsonicError catch (e) {
+        error = e;
       }
+    }
+    // The user played something else meanwhile.
+    if (!identical(queue, before) || !identical(live, station)) return;
+    if (error != null) {
+      toast(
+        songs.isEmpty
+            ? 'Can’t play this: $error'
+            : 'Can’t add the rest of ${artist.name}: $error',
+      );
+    }
+    if (songs.isEmpty) return;
+    unawaited(player.setShuffleModeEnabled(true));
+    final started = play(
+      songs,
+      index: Random().nextInt(songs.length),
+      from: artist.name,
+    );
+    // The play order is known once the queue has loaded; until then its last
+    // song would pass for the end.
+    final q = _filling = queue;
+    await started;
+    _filled(q);
+  }
+
+  /// [q] has all its songs.
+  void _filled(List<Song> q) {
+    if (!identical(_filling, q)) return;
+    _filling = null;
+    // Held back while songs were still to come: the queue's real end may be
+    // the track playing now.
+    if (identical(queue, q)) {
+      _continuedAfter = null;
+      unawaited(_continue());
     }
   }
 

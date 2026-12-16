@@ -434,6 +434,44 @@ void main() {
       expect(_ids(), ['al-1-1', 'al-1-2', 'al-2-1', 'al-2-2']);
     });
 
+    testWidgets('shuffled, it waits for every album and starts on any song', (
+      tester,
+    ) async {
+      final started = <String>{};
+      for (var i = 0; i < 40 && started.length < 4; i++) {
+        _queue([_song('a')]);
+        final second = hold('al-2');
+        await _pump(tester, const ArtistScreen('ar-1'));
+        await tester.tap(find.text('Shuffle'));
+        await tester.pumpAndSettle();
+        expect(_ids(), ['a']);
+
+        second.complete();
+        await tester.pumpAndSettle();
+        expect(_ids(), ['al-1-1', 'al-1-2', 'al-2-1', 'al-2-2']);
+        expect(app.shuffle, isTrue);
+        started.add(app.current!.id);
+        await tester.pumpWidget(const SizedBox());
+      }
+      expect(started, hasLength(4));
+      unawaited(app.player.setShuffleModeEnabled(false));
+    });
+
+    testWidgets('shuffled, another queue started meanwhile is left alone', (
+      tester,
+    ) async {
+      final second = hold('al-2');
+      await _pump(tester, const ArtistScreen('ar-1'));
+      await tester.tap(find.text('Shuffle'));
+      await tester.pumpAndSettle();
+      unawaited(app.play([Song.fromJson(_song('x'))]));
+
+      second.complete();
+      await tester.pumpAndSettle();
+      expect(_ids().first, 'x');
+      expect(_ids(), isNot(contains('al-2-1')));
+    });
+
     testWidgets('another queue started meanwhile is left alone', (
       tester,
     ) async {

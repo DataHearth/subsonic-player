@@ -428,11 +428,6 @@ class _ArtistBody extends StatelessWidget {
   const _ArtistBody(this.artist);
   final Artist artist;
 
-  Future<void> _shuffle() async {
-    await app.playArtist(artist);
-    if (!app.shuffle) await app.toggleShuffle();
-  }
-
   Future<void> _radio() async {
     try {
       await app.startRadio(artist.id, artist.name);
@@ -482,7 +477,7 @@ class _ArtistBody extends StatelessWidget {
                           'Shuffle',
                           icon: Icons.shuffle_rounded,
                           filled: false,
-                          onTap: _shuffle,
+                          onTap: () => app.shuffleArtist(artist),
                         ),
                       ],
                       PillButton(
