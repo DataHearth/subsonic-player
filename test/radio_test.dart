@@ -254,6 +254,17 @@ void main() {
     expect([for (final s in app.queue) s.context], everyElement('radio'));
   });
 
+  testWidgets('a radio started while shuffle is on plays in the order of '
+      'the engine', (tester) async {
+    unawaited(app.player.setShuffleModeEnabled(true));
+    addTearDown(() => unawaited(app.player.setShuffleModeEnabled(false)));
+    await _pump(tester, const ArtistScreen('ar-1'));
+    await tester.tap(find.text('Radio'));
+    await tester.pumpAndSettle();
+    expect(app.from, 'Helloween radio');
+    expect(app.shuffle, isFalse);
+  });
+
   testWidgets('Radio on an artist page says why the engine gave no radio', (
     tester,
   ) async {

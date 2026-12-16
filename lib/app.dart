@@ -520,6 +520,8 @@ class AppState extends ChangeNotifier with Offline {
     if (songs.isEmpty || api == null) return;
     _playedFrom = source;
     _radio = radio;
+    // A radio is already in the order the engine chose.
+    if (radio != null) unawaited(player.setShuffleModeEnabled(false));
     live = null;
     _continuedAfter = null;
     queue = [...songs];
