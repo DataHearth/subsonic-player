@@ -639,6 +639,13 @@ class Subsonic {
     Song.fromJson,
   );
 
+  /// The most played songs of the artist named [artist], best first.
+  Future<List<Song>> topSongs(String artist, {int count = 5}) async => _list(
+    ((await call('getTopSongs', {'artist': artist, 'count': count}))['topSongs']
+        as Json?)?['song'],
+    Song.fromJson,
+  );
+
   Future<List<Station>> stations({bool kept = false}) async => _list(
     ((await call(
           'getInternetRadioStations',

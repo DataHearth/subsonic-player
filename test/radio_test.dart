@@ -42,6 +42,9 @@ Iterable<Uri> _asks(String method) => asked.where((u) => _method(u) == method);
 /// What the fake server's radio answers when nothing is excluded.
 var _firstBatch = ['d', 'e'];
 
+/// The artist's top songs on the fake server.
+var _top = <String>[];
+
 /// The error the fake server's radio answers with, when it has one.
 String? _radioError;
 
@@ -77,6 +80,11 @@ final _server = Subsonic(
       }),
       'getArtist' => _ok({
         'artist': {'id': 'ar-1', 'name': 'Helloween'},
+      }),
+      'getTopSongs' => _ok({
+        'topSongs': {
+          'song': [for (final id in _top) _song(id)],
+        },
       }),
       'getSimilarSongs' => _ok({
         'similarSongs': {
@@ -174,6 +182,7 @@ void main() {
     asked.clear();
     _firstBatch = ['d', 'e'];
     _radioError = null;
+    _top = [];
     app
       ..api = _server
       ..engine = _engine(const {'continuation', 'radio'})
@@ -263,6 +272,27 @@ void main() {
     await tester.pumpAndSettle();
     expect(app.from, 'Helloween radio');
     expect(app.shuffle, isFalse);
+  });
+
+  testWidgets('an artist page lists its top songs and plays them from the one '
+      'tapped', (tester) async {
+    _top = ['t1', 't2', 't3'];
+    await _pump(tester, const ArtistScreen('ar-1'));
+    expect(_asks('getTopSongs').single.queryParameters['artist'], 'Helloween');
+    expect(find.text('Top songs'), findsOneWidget);
+    await tester.tap(find.text('Song t2'));
+    // Its equalizer bars never settle.
+    await tester.pump();
+    expect(_ids().take(3), ['t1', 't2', 't3']);
+    expect(app.current?.id, 't2');
+  });
+
+  testWidgets('an artist page without top songs has no such section', (
+    tester,
+  ) async {
+    await _pump(tester, const ArtistScreen('ar-1'));
+    expect(find.text('Albums'), findsOneWidget);
+    expect(find.text('Top songs'), findsNothing);
   });
 
   testWidgets('Radio on an artist page says why the engine gave no radio', (

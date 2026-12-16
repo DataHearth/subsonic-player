@@ -416,17 +416,48 @@ class ArtistScreen extends StatefulWidget {
 
 class _ArtistScreenState extends State<ArtistScreen> {
   late final Future<Artist> _artist = app.api!.artist(widget.id);
+  late final Future<List<Song>> _top = _artist.then(
+    (artist) => app.api!.topSongs(artist.name),
+  );
 
   @override
   Widget build(BuildContext context) => Loader<Artist>(
     future: _artist,
-    builder: (context, artist) => _ArtistBody(artist),
+    builder: (context, artist) => _ArtistBody(artist, _top),
   );
 }
 
 class _ArtistBody extends StatelessWidget {
-  const _ArtistBody(this.artist);
+  const _ArtistBody(this.artist, this.top);
   final Artist artist;
+  final Future<List<Song>> top;
+
+  /// Nothing while the server has not answered, or when it has no top songs.
+  Widget _topSongs(UT t) => FutureBuilder<List<Song>>(
+    future: top,
+    builder: (context, snap) {
+      final songs = snap.data ?? const <Song>[];
+      if (songs.isEmpty) return const SizedBox.shrink();
+      return ListenableBuilder(
+        listenable: app,
+        builder: (context, _) => Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Text('Top songs', style: hSection(t)),
+            const SizedBox(height: 4),
+            for (final (i, song) in songs.indexed)
+              SongRow(
+                song,
+                sub: song.album,
+                onTap: () => app.play(songs, index: i, from: artist.name),
+                onMore: () => showMoreSheet(context, song: song),
+              ),
+            const SizedBox(height: 20),
+          ],
+        ),
+      );
+    },
+  );
 
   Future<void> _radio() async {
     try {
@@ -491,6 +522,7 @@ class _ArtistBody extends StatelessWidget {
                   ],
                 ),
                 const SizedBox(height: 20),
+                _topSongs(t),
                 Text('Albums', style: hSection(t)),
                 const SizedBox(height: 12),
               ],

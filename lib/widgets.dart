@@ -205,11 +205,15 @@ class SongRow extends StatelessWidget {
     super.key,
     required this.onTap,
     this.number,
+    this.sub,
     this.onMore,
   });
   final Song song;
   final VoidCallback onTap;
   final int? number;
+
+  /// The line under the title, the song's artist unless given.
+  final String? sub;
   final VoidCallback? onMore;
 
   @override
@@ -236,7 +240,7 @@ class SongRow extends StatelessWidget {
                     ),
             ),
       title: song.title,
-      sub: song.artist,
+      sub: sub ?? song.artist,
       color: now ? t.acTx : null,
       trailing: [
         if (number != null)
