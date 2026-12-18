@@ -4,6 +4,7 @@ on:
   push:
     branches: [main]
   pull_request:
+  workflow_dispatch:
 
 concurrency:
   group: ci-${{ github.ref }}
@@ -23,3 +24,41 @@ jobs:
           cache: true
       - uses: go-task/setup-task@v2
       - run: task check
+
+  release-edge:
+    needs: check
+    if: github.event_name != 'pull_request'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-java@v6
+        with:
+          distribution: temurin
+          java-version: 17
+      - uses: subosito/flutter-action@v2
+        with:
+          flutter-version-file: pubspec.yaml
+          cache: true
+      - name: Build
+        env:
+          KEYSTORE_BASE64: ${{ secrets.KEYSTORE_BASE64 }}
+          KEYSTORE_PASSWORD: ${{ secrets.KEYSTORE_PASSWORD }}
+        run: |
+          echo "$KEYSTORE_BASE64" | base64 -d > android/app/release.jks
+          version=$(sed -n 's/^version: \(.*\)+.*/\1/p' pubspec.yaml)
+          flutter build apk --release \
+            --build-number="$GITHUB_RUN_NUMBER" \
+            --build-name="$version-edge.${GITHUB_SHA::7}"
+          mv build/app/outputs/flutter-apk/app-release.apk undertone-edge.apk
+      - name: Publish
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release delete edge --cleanup-tag --yes || true
+          gh release create edge undertone-edge.apk \
+            --prerelease \
+            --target "$GITHUB_SHA" \
+            --title "Edge ${GITHUB_SHA::7}" \
+            --notes "Build $GITHUB_RUN_NUMBER of main at $GITHUB_SHA."

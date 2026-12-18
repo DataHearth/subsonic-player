@@ -20,7 +20,7 @@ Future<void> main() async {
   // exists on Android only among the platforms built here.
   if (!kIsWeb && defaultTargetPlatform == TargetPlatform.android) {
     await JustAudioBackground.init(
-      androidNotificationChannelId: 'com.example.subsonic_player.playback',
+      androidNotificationChannelId: 'io.github.datahearth.undertone.playback',
       androidNotificationChannelName: 'Playback',
       androidNotificationOngoing: true,
     );

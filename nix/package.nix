@@ -28,7 +28,7 @@ flutter.buildFlutterApplication {
     (makeDesktopItem {
       # Same as APPLICATION_ID in linux/CMakeLists.txt, which is how the
       # compositor ties the window to this entry.
-      name = "com.example.subsonic_player";
+      name = "io.github.datahearth.undertone";
       desktopName = "Subsonic Player";
       exec = "subsonic_player";
       categories = [

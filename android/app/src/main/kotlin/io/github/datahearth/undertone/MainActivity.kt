@@ -1,4 +1,4 @@
-package com.example.subsonic_player
+package io.github.datahearth.undertone
 
 import com.ryanheise.audioservice.AudioServiceActivity
 
