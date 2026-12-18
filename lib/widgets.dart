@@ -621,31 +621,34 @@ class PillButton extends StatelessWidget {
     final fg = filled ? t.onAc : t.tx;
     return Tap(
       onTap: onTap,
-      child: Container(
-        height: height,
-        alignment: Alignment.center,
-        padding: const EdgeInsets.symmetric(horizontal: 20),
-        decoration: BoxDecoration(
-          color: filled ? t.ac : null,
-          borderRadius: BorderRadius.circular(height / 2),
-          border: filled ? null : Border.all(color: t.tx3),
-        ),
-        child: Row(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            if (icon != null) ...[
-              Icon(icon, size: 20, color: fg),
-              const SizedBox(width: 8),
-            ],
-            Flexible(
-              child: Text(
-                label,
-                maxLines: 1,
-                overflow: TextOverflow.ellipsis,
-                style: ts(height >= 56 ? 16 : 14, 700, color: fg),
+      child: Opacity(
+        opacity: onTap == null ? 0.5 : 1,
+        child: Container(
+          height: height,
+          alignment: Alignment.center,
+          padding: const EdgeInsets.symmetric(horizontal: 20),
+          decoration: BoxDecoration(
+            color: filled ? t.ac : null,
+            borderRadius: BorderRadius.circular(height / 2),
+            border: filled ? null : Border.all(color: t.tx3),
+          ),
+          child: Row(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              if (icon != null) ...[
+                Icon(icon, size: 20, color: fg),
+                const SizedBox(width: 8),
+              ],
+              Flexible(
+                child: Text(
+                  label,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: ts(height >= 56 ? 16 : 14, 700, color: fg),
+                ),
               ),
-            ),
-          ],
+            ],
+          ),
         ),
       ),
     );
@@ -966,20 +969,60 @@ class Loader<T> extends StatelessWidget {
           );
           return failed?.call(context, message) ?? message;
         }
-        if (!snap.hasData) {
-          return Padding(
-            padding: const EdgeInsets.all(32),
-            child: Center(
-              child: SizedBox(
-                width: 24,
-                height: 24,
-                child: CircularProgressIndicator(strokeWidth: 2.5, color: t.ac),
-              ),
-            ),
-          );
-        }
+        if (!snap.hasData) return const UtSpinner();
         return builder(context, snap.data as T);
       },
+    );
+  }
+}
+
+/// The accent spinner of a list that is loading.
+class UtSpinner extends StatelessWidget {
+  const UtSpinner({super.key});
+
+  @override
+  Widget build(BuildContext context) => Padding(
+    padding: const EdgeInsets.all(32),
+    child: Center(
+      child: SizedBox(
+        width: 24,
+        height: 24,
+        child: CircularProgressIndicator(
+          strokeWidth: 2.5,
+          color: UT.of(context).ac,
+        ),
+      ),
+    ),
+  );
+}
+
+/// The ring of a radio choice, filled with a dot when [on].
+class UtRadioDot extends StatelessWidget {
+  const UtRadioDot({super.key, required this.on});
+  final bool on;
+
+  @override
+  Widget build(BuildContext context) {
+    final t = UT.of(context);
+    const d = Duration(milliseconds: 200);
+    return AnimatedContainer(
+      duration: d,
+      width: 20,
+      height: 20,
+      alignment: Alignment.center,
+      decoration: BoxDecoration(
+        shape: BoxShape.circle,
+        border: Border.all(color: on ? t.ac : t.tx3, width: 2),
+      ),
+      child: AnimatedScale(
+        duration: d,
+        scale: on ? 1 : 0,
+        child: Container(
+          width: 10,
+          height: 10,
+          decoration: BoxDecoration(color: t.ac, shape: BoxShape.circle),
+        ),
+      ),
     );
   }
 }
@@ -1011,6 +1054,9 @@ Future<T?> showUtSheet<T>(
   required WidgetBuilder builder,
 }) {
   final t = UT.of(context);
+  // The route would give the focus back to a text field when the sheet
+  // closes, and the keyboard would come up again with it.
+  FocusManager.instance.primaryFocus?.unfocus();
   return showModalBottomSheet<T>(
     context: context,
     useRootNavigator: true,

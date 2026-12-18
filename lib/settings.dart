@@ -626,8 +626,6 @@ class _Radio extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final t = UT.of(context);
-    const d = Duration(milliseconds: 200);
     return Semantics(
       inMutuallyExclusiveGroup: true,
       checked: on,
@@ -635,28 +633,7 @@ class _Radio extends StatelessWidget {
         onTap: onTap,
         child: Row(
           children: [
-            AnimatedContainer(
-              duration: d,
-              width: 20,
-              height: 20,
-              alignment: Alignment.center,
-              decoration: BoxDecoration(
-                shape: BoxShape.circle,
-                border: Border.all(color: on ? t.ac : t.tx3, width: 2),
-              ),
-              child: AnimatedScale(
-                duration: d,
-                scale: on ? 1 : 0,
-                child: Container(
-                  width: 10,
-                  height: 10,
-                  decoration: BoxDecoration(
-                    color: t.ac,
-                    shape: BoxShape.circle,
-                  ),
-                ),
-              ),
-            ),
+            UtRadioDot(on: on),
             const SizedBox(width: 16),
             Expanded(child: _Labels(label, sub)),
           ],

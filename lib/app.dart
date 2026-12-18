@@ -92,6 +92,10 @@ class AppState extends ChangeNotifier with Offline {
   /// The Undertone engine in front of [api], null when there is none.
   Engine? engine;
 
+  /// Whether the server can search and add music outside its library,
+  /// engine or none.
+  bool addsMusic = false;
+
   /// Whether the engine provides [feature] and the user has recommendations
   /// on. Every engine-backed surface is built only when this holds.
   bool has(String feature) {
@@ -107,12 +111,17 @@ class AppState extends ChangeNotifier with Offline {
     try {
       found = await server?.engine();
     } on Unreachable {
+      if (api == server) {
+        addsMusic = server?.addsMusic ?? false;
+        notifyListeners();
+      }
       return;
     } on SubsonicError {
       found = null;
     }
     if (api != server) return;
     engine = found;
+    addsMusic = server?.addsMusic ?? false;
     notifyListeners();
     _flushPending();
   }
@@ -379,6 +388,7 @@ class AppState extends ChangeNotifier with Offline {
     live = null;
     api = server;
     engine = null;
+    addsMusic = false;
     _keepAnswers();
     unawaited(loadEngine());
     for (var i = 0; i < tabNavs.length; i++) {

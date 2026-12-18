@@ -22,6 +22,87 @@ class Unreachable extends SubsonicError {
 
 typedef Json = Map<String, dynamic>;
 
+/// A hit of the search outside the library (Streamline's `streamlineMusic`):
+/// an artist, an album or a song that may not be there. Each level it can be
+/// added at has its own [state]: `none`, `requested` or `library`.
+class Outside {
+  Outside.artist(Json j)
+    : kind = 'artist',
+      id = j['id'] as String,
+      title = j['name'] as String,
+      sub = j['disambiguation'] as String? ?? '',
+      coverArt = j['coverArt'] as String?,
+      artistId = j['id'] as String,
+      artist = j['name'] as String,
+      artistState = j['state'] as String,
+      state = j['state'] as String,
+      album = null,
+      albumId = null,
+      albumState = 'none',
+      year = null;
+
+  Outside.album(Json j)
+    : kind = 'album',
+      id = j['id'] as String,
+      title = j['name'] as String,
+      sub = j['albumType'] as String? ?? 'album',
+      coverArt = j['coverArt'] as String?,
+      artistId = j['artistId'] as String,
+      artist = j['artist'] as String,
+      artistState = j['artistState'] as String,
+      album = j['name'] as String,
+      albumId = j['id'] as String,
+      albumState = j['state'] as String,
+      state = j['state'] as String,
+      year = (j['year'] as num?)?.toInt();
+
+  Outside.song(Json j)
+    : kind = 'song',
+      id = j['id'] as String,
+      title = j['title'] as String,
+      sub = j['albumType'] as String? ?? 'album',
+      coverArt = j['coverArt'] as String?,
+      artistId = j['artistId'] as String,
+      artist = j['artist'] as String,
+      artistState = j['artistState'] as String,
+      album = j['album'] as String,
+      albumId = j['albumId'] as String,
+      albumState = j['albumState'] as String,
+      state = j['state'] as String,
+      year = (j['year'] as num?)?.toInt();
+
+  /// 'artist', 'album' or 'song'.
+  final String kind;
+
+  /// The outside id of the hit itself.
+  final String id, title;
+
+  /// An artist's disambiguation, else the release type.
+  final String sub;
+  final String? coverArt;
+  final String artistId, artist, artistState;
+  final String? album, albumId;
+  final String albumState;
+  final int? year;
+
+  /// The state of the hit itself.
+  final String state;
+
+  /// Whether some level of the hit can still be added.
+  bool get addable =>
+      state == 'none' ||
+      (kind != 'artist' && albumState == 'none') ||
+      artistState == 'none';
+}
+
+/// The answer to `streamline/searchMusic`; [busy] says Streamline is already
+/// running as many searches as it allows.
+class MusicSearch {
+  MusicSearch(this.busy, this.artists, this.albums, this.songs);
+  final bool busy;
+  final List<Outside> artists, albums, songs;
+}
+
 List<T> _list<T>(Object? v, T Function(Json) f) => [
   for (final e in (v as List? ?? const [])) f(e as Json),
 ];
@@ -436,12 +517,20 @@ class Subsonic {
 
   static const _patience = Duration(seconds: 20);
 
-  Future<Json> _ask(String method, Map<String, Object?> params) async {
+  /// Streamline gives a guest call 30 s, and a search outside the library
+  /// can take most of it.
+  static const _musicPatience = Duration(seconds: 35);
+
+  Future<Json> _ask(
+    String method,
+    Map<String, Object?> params, [
+    Duration patience = _patience,
+  ]) async {
     final http.Response res;
     try {
-      res = await _http.get(uri(method, params)).timeout(_patience);
+      res = await _http.get(uri(method, params)).timeout(patience);
     } on TimeoutException {
-      throw Unreachable('no answer after ${_patience.inSeconds} s');
+      throw Unreachable('no answer after ${patience.inSeconds} s');
     } on http.ClientException catch (e) {
       // Its toString adds the request's URL, which carries the credentials,
       // and this text is shown on screen.
@@ -611,6 +700,44 @@ class Subsonic {
     );
   }
 
+  /// Artists, albums and songs of MusicBrainz that Streamline can add.
+  Future<MusicSearch> searchMusic(String query) async {
+    final r =
+        (await _ask('streamline/searchMusic', {
+              'query': query,
+            }, _musicPatience))['musicSearch']
+            as Json? ??
+        const {};
+    return MusicSearch(
+      r['busy'] == true,
+      _list(r['artist'], Outside.artist),
+      _list(r['album'], Outside.album),
+      _list(r['song'], Outside.song),
+    );
+  }
+
+  /// Adds the artist, album or song [id] (an outside id) to Streamline, or
+  /// asks for it when the account may only ask: `added` or `requested`. An
+  /// album needs [artistId] and [artistName], a song [albumId] as well.
+  Future<String> addMusic({
+    required String kind,
+    required String id,
+    required String title,
+    String? artistId,
+    String? artistName,
+    String? albumId,
+  }) async =>
+      ((await _ask('streamline/addMusic', {
+                'kind': kind,
+                'id': id,
+                'title': title,
+                'artistId': artistId,
+                'artistName': artistName,
+                'albumId': albumId,
+              }, _musicPatience))['musicAdd']
+              as Json)['outcome']
+          as String;
+
   Future<List<Genre>> genres({bool kept = false}) async => _list(
     ((await call('getGenres', const {}, kept))['genres'] as Json?)?['genre'],
     Genre.fromJson,
@@ -697,6 +824,10 @@ class Subsonic {
     }
   }
 
+  /// Whether the last [engine] check found the `streamlineMusic` extension,
+  /// which is announced whether or not an engine fronts the server.
+  bool addsMusic = false;
+
   /// The Undertone engine fronting this server, or null when there is none.
   /// Throws [Unreachable] when the server cannot be asked and nothing was
   /// kept, or when the engine cannot answer for now.
@@ -716,12 +847,14 @@ class Subsonic {
       ]) {
         _forgetKept(method, const {});
       }
+      addsMusic = false;
       return null;
     }
     final names = [
       for (final e in extensions['openSubsonicExtensions'] as List? ?? const [])
         (e as Json)['name'],
     ];
+    addsMusic = names.contains('streamlineMusic');
     if (!names.contains('undertone')) return null;
     try {
       final features = {

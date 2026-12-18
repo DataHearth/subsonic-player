@@ -3,6 +3,7 @@ import 'dart:convert';
 
 import 'package:material_ui/material_ui.dart';
 
+import 'add_music.dart';
 import 'album.dart';
 import 'app.dart';
 import 'settings.dart';
@@ -43,7 +44,13 @@ class _Hit {
 }
 
 const _scopes = ['Everything', 'In my library', 'Discover'];
+const _library = 1;
 const _discover = 2;
+
+/// What the outside search answers `busy` to, and when it asks again.
+const _busyRetry = Duration(seconds: 2);
+const _outsidePause = Duration(milliseconds: 800);
+const _outsideMin = 2;
 
 const _tilePalette = [
   Color(0xFF7A3B2E),
@@ -71,14 +78,24 @@ class _SearchScreenState extends State<SearchScreen> with Refresh {
   void reload() => _genres = app.api!.genres(kept: true);
 
   late List<_Hit> _recents = _loadRecents();
-  Timer? _debounce;
+  Timer? _debounce, _outsideDebounce, _outsideRetry;
   int _scope = 0;
   String? _genre;
   Future<List<_Hit>>? _hits;
 
+  /// The query the outside search was made for, and what it gave. An answer
+  /// counts only while [_outsideSeq] is still the number of its request.
+  String? _outsideFor;
+  MusicSearch? _found;
+  String? _outsideError;
+  int _outsideSeq = 0;
+
   @override
   void dispose() {
+    _outsideSeq++;
     _debounce?.cancel();
+    _outsideDebounce?.cancel();
+    _outsideRetry?.cancel();
     _ctl.dispose();
     super.dispose();
   }
@@ -129,7 +146,58 @@ class _SearchScreenState extends State<SearchScreen> with Refresh {
     setState(() {
       _genre = null;
       _hits = q.isEmpty ? null : _search(q);
+      if (q != _outsideFor) _dropOutside();
     });
+  }
+
+  void _dropOutside() {
+    _outsideSeq++;
+    _outsideRetry?.cancel();
+    _outsideFor = null;
+    _found = null;
+    _outsideError = null;
+  }
+
+  /// Searches outside the library unless that is not shown or already done
+  /// for [q]; a failed search is made again.
+  void _startOutside(String q) {
+    q = q.trim();
+    if (!app.addsMusic ||
+        _genre != null ||
+        _scope == _library ||
+        q.length < _outsideMin ||
+        (_outsideFor == q && _outsideError == null)) {
+      return;
+    }
+    _outsideRetry?.cancel();
+    final seq = ++_outsideSeq;
+    setState(() {
+      _outsideFor = q;
+      _found = null;
+      _outsideError = null;
+    });
+    _askOutside(q, seq);
+  }
+
+  Future<void> _askOutside(String q, int seq) async {
+    try {
+      final r = await app.api!.searchMusic(q);
+      if (seq != _outsideSeq) return;
+      if (r.busy) {
+        _outsideRetry = Timer(_busyRetry, () => _askOutside(q, seq));
+      } else {
+        setState(() => _found = r);
+      }
+    } on SubsonicError catch (e) {
+      if (seq == _outsideSeq) setState(() => _outsideError = e.message);
+    }
+  }
+
+  Future<void> _add(Outside hit) async {
+    if (await showAddSheet(context, hit) != true || !mounted) return;
+    final q = _outsideFor;
+    _dropOutside();
+    if (q != null) _startOutside(q);
   }
 
   Future<List<_Hit>> _search(String q) async {
@@ -157,7 +225,9 @@ class _SearchScreenState extends State<SearchScreen> with Refresh {
 
   void _pickGenre(String name) {
     _ctl.clear();
+    _outsideDebounce?.cancel();
     setState(() {
+      _dropOutside();
       _genre = name;
       _hits = _byGenre(name);
     });
@@ -165,7 +235,9 @@ class _SearchScreenState extends State<SearchScreen> with Refresh {
 
   void _clear() {
     _ctl.clear();
+    _outsideDebounce?.cancel();
     setState(() {
+      _dropOutside();
       _genre = null;
       _hits = null;
     });
@@ -230,10 +302,17 @@ class _SearchScreenState extends State<SearchScreen> with Refresh {
                               const Duration(milliseconds: 300),
                               () => _run(q),
                             );
+                            _outsideDebounce?.cancel();
+                            _outsideDebounce = Timer(
+                              _outsidePause,
+                              () => _startOutside(q),
+                            );
                           },
                           onSubmitted: (q) {
                             _debounce?.cancel();
+                            _outsideDebounce?.cancel();
                             _run(q);
+                            _startOutside(q);
                           },
                         ),
                       ),
@@ -246,12 +325,15 @@ class _SearchScreenState extends State<SearchScreen> with Refresh {
                   builder: (context, _) => Row(
                     children: [
                       for (var i = 0; i < _scopes.length; i++)
-                        if (i != _discover || app.has('outside')) ...[
+                        if (i != _discover || app.addsMusic) ...[
                           if (i > 0) const SizedBox(width: 8),
                           UtChip(
                             _scopes[i],
                             on: _scope == i,
-                            onTap: () => setState(() => _scope = i),
+                            onTap: () {
+                              setState(() => _scope = i);
+                              _startOutside(_ctl.text);
+                            },
                           ),
                         ],
                     ],
@@ -269,9 +351,7 @@ class _SearchScreenState extends State<SearchScreen> with Refresh {
   }
 
   Widget _results(UT t) {
-    // UNWIRED: "Discover" (music outside the library) has no data source, and
-    // "Everything" can only cover the library: search3 searches nothing else.
-    final discover = _scope == _discover && app.has('outside');
+    final discover = _scope == _discover && app.addsMusic;
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
@@ -296,9 +376,7 @@ class _SearchScreenState extends State<SearchScreen> with Refresh {
             ),
           ],
         ),
-        if (discover)
-          _empty(t)
-        else
+        if (!discover || _genre != null)
           Loader<List<_Hit>>(
             future: _hits!,
             builder: (context, hits) => hits.isEmpty
@@ -309,6 +387,44 @@ class _SearchScreenState extends State<SearchScreen> with Refresh {
                     ],
                   ),
           ),
+        if (_genre == null && app.addsMusic && _scope != _library)
+          _outside(t, heading: !discover),
+      ],
+    );
+  }
+
+  Widget _outside(UT t, {required bool heading}) {
+    final q = _ctl.text.trim();
+    final found = _found;
+    final hits = [...?found?.artists, ...?found?.albums, ...?found?.songs];
+    String? message;
+    if (q.length < _outsideMin) {
+      message = 'Type at least $_outsideMin characters.';
+    } else if (_outsideError != null) {
+      message = _outsideError;
+    } else if (found != null && hits.isEmpty) {
+      message = 'Nothing outside your library matches “$q”.';
+    }
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        if (heading)
+          Padding(
+            padding: const EdgeInsets.only(top: 16, bottom: 6),
+            child: Text('Not in your library', style: ts(15, 700, color: t.tx)),
+          ),
+        if (message != null)
+          Padding(
+            padding: const EdgeInsets.symmetric(vertical: 8),
+            child: Text(
+              message,
+              style: ts(14, 400, color: t.tx2, height: 1.45),
+            ),
+          )
+        else if (found == null)
+          const UtSpinner()
+        else
+          for (final h in hits) _OutsideRow(h, onTap: () => _add(h)),
       ],
     );
   }
@@ -481,6 +597,64 @@ class _HitRow extends StatelessWidget {
             size: 18,
             color: UT.of(context).tx3,
             onTap: onRemove,
+          ),
+      ],
+    );
+  }
+}
+
+const _typeLabels = {
+  'ep': 'EP',
+  'single': 'Single',
+  'compilation': 'Compilation',
+  'live': 'Live',
+};
+
+/// A hit of the search outside the library: "+" adds it, or the row says it
+/// is there already.
+class _OutsideRow extends StatelessWidget {
+  const _OutsideRow(this.hit, {required this.onTap});
+  final Outside hit;
+  final VoidCallback onTap;
+
+  String get _sub => switch (hit.kind) {
+    'artist' => ['Artist', if (hit.sub.isNotEmpty) hit.sub].join(' · '),
+    'album' => [
+      _typeLabels[hit.sub] ?? 'Album',
+      hit.artist,
+      ?hit.year,
+    ].join(' · '),
+    _ => ['Track', hit.artist, hit.album].join(' · '),
+  };
+
+  @override
+  Widget build(BuildContext context) {
+    final t = UT.of(context);
+    final artist = hit.kind == 'artist';
+    return MediaRow(
+      onTap: hit.addable ? onTap : null,
+      leading: Cover(
+        hit.coverArt,
+        size: 48,
+        radius: artist ? 24 : 4,
+        icon: artist ? Icons.person_rounded : Icons.music_note_rounded,
+      ),
+      title: hit.title,
+      sub: _sub,
+      labelGap: 3,
+      trailing: [
+        if (hit.state == 'none')
+          IconTap(
+            Icons.add_rounded,
+            label: 'Add ${hit.title} to Streamline',
+            size: 22,
+            color: t.acTx,
+            onTap: onTap,
+          )
+        else
+          Text(
+            hit.state == 'library' ? 'In your library' : 'Requested',
+            style: ts(12, 600, color: t.tx2),
           ),
       ],
     );

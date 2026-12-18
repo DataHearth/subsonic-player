@@ -10,7 +10,7 @@ import 'theme.dart';
 import 'unwired.dart';
 import 'widgets.dart';
 
-Color _danger(UT t) =>
+Color danger(UT t) =>
     t.dark ? const Color(0xFFFF7B72) : const Color(0xFFB42318);
 
 class _Header extends StatelessWidget {
@@ -433,7 +433,7 @@ class _DevicesBodyState extends State<_DevicesBody> {
                             ),
                             child: Text(
                               'End',
-                              style: ts(14, 700, color: _danger(t)),
+                              style: ts(14, 700, color: danger(t)),
                             ),
                           ),
                         ),
@@ -570,9 +570,9 @@ class _DevicesBodyState extends State<_DevicesBody> {
               alignment: Alignment.center,
               decoration: BoxDecoration(
                 borderRadius: BorderRadius.circular(24),
-                border: Border.all(color: _danger(t)),
+                border: Border.all(color: danger(t)),
               ),
-              child: Text('End Jam', style: ts(15, 700, color: _danger(t))),
+              child: Text('End Jam', style: ts(15, 700, color: danger(t))),
             ),
           ),
         ],
