@@ -1148,13 +1148,13 @@ class _MoreBodyState extends State<_MoreBody> {
         (
           Icons.add_rounded,
           'Add to Streamline',
-          () => _run(() async {
+          () {
             final caller = widget.caller;
-            final outside = outsideOf(await app.api!.artist(artistId), album);
-            if (outside != null && caller.mounted) {
-              await showAddSheet(caller, outside);
+            Navigator.pop(context);
+            if (caller.mounted) {
+              showAddMoreSheet(caller, app.api!.artist(artistId), album);
             }
-          }),
+          },
         ),
       if (pl == null)
         (

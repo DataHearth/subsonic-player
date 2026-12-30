@@ -484,10 +484,9 @@ class _ArtistBodyState extends State<_ArtistBody> {
     },
   );
 
-  VoidCallback? get _onAdd => switch (outsideOf(artist)) {
-    null => null,
-    final outside => () => showAddSheet(context, outside),
-  };
+  VoidCallback? get _onAdd => !app.addsMusic || artist.outsideId == null
+      ? null
+      : () => showAddMoreSheet(context, artist);
 
   Future<void> _radio() async {
     try {

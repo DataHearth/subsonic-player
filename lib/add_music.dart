@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:material_ui/material_ui.dart';
 
 import 'app.dart';
@@ -15,36 +17,56 @@ Future<bool?> showAddSheet(BuildContext context, Outside hit) =>
       builder: (_) => _AddBody(hit),
     );
 
-/// What a page of the library can ask for: the rest of [artist], and of
-/// [album] when given. Null when the server cannot add it. The library does
-/// not say what Streamline already follows, so every level is offered; asking
-/// again for one that is followed changes nothing.
-Outside? outsideOf(Artist artist, [Album? album]) {
+/// Asks for what a page of the library lacks: the rest of [artist], and of
+/// [album] when given. Both need an outside id.
+Future<void> showAddMoreSheet(
+  BuildContext context,
+  FutureOr<Artist> artist, [
+  Album? album,
+]) {
+  final hit = _outsideOf(artist, album);
+  return showUtSheet(
+    context,
+    title: 'Add to Streamline',
+    builder: (_) =>
+        Loader<Outside>(future: hit, builder: (_, hit) => _AddBody(hit)),
+  );
+}
+
+Future<Outside> _outsideOf(FutureOr<Artist> of, Album? album) async {
+  final artist = await of;
   final artistId = artist.outsideId;
-  if (!app.addsMusic || artistId == null) return null;
-  final albumId = album?.outsideId;
-  if (albumId == null) {
-    return Outside.artist({
-      'id': artistId,
-      'name': artist.name,
-      'state': 'none',
-    });
+  if (artistId == null) {
+    throw SubsonicError('Streamline cannot add this artist.');
   }
-  return Outside.album({
-    'id': albumId,
-    'name': album!.name,
-    'artistId': artistId,
-    'artist': artist.name,
-    'artistState': 'none',
-    'year': album.year,
-    'state': 'none',
-  });
+  final state = await app.api!.musicState(artistId, album?.outsideId);
+  return album == null
+      ? Outside.artist({
+          'id': artistId,
+          'name': artist.name,
+          'state': state.artist,
+        })
+      : Outside.album({
+          'id': album.outsideId,
+          'name': album.name,
+          'artistId': artistId,
+          'artist': artist.name,
+          'artistState': state.artist,
+          'year': album.year,
+          'state': state.album,
+        });
 }
 
 class _Level {
   const _Level(this.kind, this.label, this.detail, this.state);
   final String kind, label, detail, state;
   bool get pickable => state == 'none';
+
+  /// An artist is `library` once all its releases are wanted, on disk or not.
+  String get said => switch (state) {
+    'library' => kind == 'artist' ? 'Followed' : 'In your library',
+    _ => 'Requested',
+  };
 }
 
 class _AddBody extends StatefulWidget {
@@ -138,9 +160,7 @@ class _AddBodyState extends State<_AddBody> {
                     Expanded(
                       child: TwoLine(
                         l.label,
-                        l.pickable
-                            ? l.detail
-                            : '${l.detail} · ${l.state == 'library' ? 'In your library' : 'Requested'}',
+                        l.pickable ? l.detail : '${l.said} · ${l.detail}',
                         weight: 500,
                         subColor: t.tx3,
                       ),

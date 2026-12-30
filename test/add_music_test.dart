@@ -102,6 +102,8 @@ class _Server {
   final searches = <String>[];
   final genreSearches = <String>[];
   final adds = <Map<String, String>>[];
+  final stateAsks = <Map<String, String>>[];
+  Json Function() onState = () => _ok({'musicState': <String, String>{}});
   Future<Json> Function(String query) onSearch = (_) async =>
       _found(artist: [_artist()], album: [_album()], song: [_song()]);
   Future<Json> Function(String genre) onGenre = (_) async =>
@@ -191,6 +193,9 @@ class _Server {
             searches.add(q);
             answer = await onSearch(q);
           }
+        case 'streamline/musicState':
+          stateAsks.add(req.url.queryParameters);
+          answer = onState();
         case 'streamline/addMusic':
           adds.add(req.url.queryParameters);
           if (addCrashes) return http.Response('internal error', 500);
@@ -881,6 +886,72 @@ void main() {
         expect(sent, containsPair(k, v));
       }
     });
+
+    Json state(Map<String, String> s) => _ok({'musicState': s});
+
+    testWidgets('an album already there leaves the artist', (tester) async {
+      final server = _Server()
+        ..musicVersions = [1, 3]
+        ..onState = () => state({'artist': 'none', 'album': 'library'});
+      await openMenu(tester, server);
+      await tester.tap(_inSheet(find.text('Add to Streamline')));
+      await tester.pumpAndSettle();
+      final asked = server.stateAsks.single;
+      expect(
+        asked,
+        containsPair('artistId', 'mbar-${_artistMbid.toLowerCase()}'),
+      );
+      expect(asked, containsPair('albumId', 'mbal-$_albumMbid'));
+      expect(
+        _inSheet(find.text('In your library · Keeper · 1987')),
+        findsOneWidget,
+      );
+      expect(_addOpacity(tester), lessThan(1));
+      await tester.tap(_inSheet(find.text('The artist')));
+      await tester.pump();
+      await tester.tap(_add);
+      await tester.pumpAndSettle();
+      expect(server.adds.single['kind'], 'artist');
+    });
+
+    testWidgets('an artist already followed cannot be asked for', (
+      tester,
+    ) async {
+      final server = _Server()
+        ..musicVersions = [1, 3]
+        ..onState = () => state({'artist': 'library'});
+      await _pump(tester, server, const ArtistScreen('ar-1'));
+      await tester.tap(
+        find.bySemanticsLabel('Add Helloween to Streamline').first,
+      );
+      await tester.pumpAndSettle();
+      expect(server.stateAsks.single.containsKey('albumId'), isFalse);
+      expect(
+        _inSheet(find.text('Followed · Helloween · albums, EPs and singles')),
+        findsOneWidget,
+      );
+      await tester.tap(_add);
+      await tester.pumpAndSettle();
+      expect(server.adds, isEmpty);
+    });
+
+    for (final (why, versions, asks) in [
+      ('does not tell the states', [1, 2], 0),
+      ('fails to tell them', [1, 3], 1),
+    ]) {
+      testWidgets('offers every level on a server that $why', (tester) async {
+        final server = _Server()
+          ..musicVersions = versions
+          ..onState = () => _failed(0, 'upstream too slow');
+        await openMenu(tester, server);
+        await tester.tap(_inSheet(find.text('Add to Streamline')));
+        await tester.pumpAndSettle();
+        expect(server.stateAsks, hasLength(asks));
+        await tester.tap(_add);
+        await tester.pumpAndSettle();
+        expect(server.adds.single['kind'], 'album');
+      });
+    }
 
     for (final (why, server) in [
       ('refuses compilations', () => _Server()..artistName = 'Various Artists'),

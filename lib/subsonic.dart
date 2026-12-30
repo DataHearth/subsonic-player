@@ -764,6 +764,32 @@ class Subsonic {
               as Json)['outcome']
           as String;
 
+  /// What Streamline already has of an artist and an album (outside ids), as
+  /// [Outside.state] says it. All `none` when the server cannot tell: asking
+  /// again for something it has changes nothing.
+  Future<({String artist, String album})> musicState(
+    String artistId, [
+    String? albumId,
+  ]) async {
+    Json? r;
+    if (tellsMusicState) {
+      try {
+        r =
+            (await call('streamline/musicState', {
+                  'artistId': artistId,
+                  'albumId': albumId,
+                }))['musicState']
+                as Json?;
+      } on SubsonicError {
+        // Said by the add itself if it matters.
+      }
+    }
+    return (
+      artist: r?['artist'] as String? ?? 'none',
+      album: r?['album'] as String? ?? 'none',
+    );
+  }
+
   Future<List<Genre>> genres({bool kept = false}) async => _list(
     ((await call('getGenres', const {}, kept))['genres'] as Json?)?['genre'],
     Genre.fromJson,
@@ -857,6 +883,9 @@ class Subsonic {
   /// Whether that extension also searches by genre, from its version 2.
   bool findsByGenre = false;
 
+  /// Whether it answers [musicState], from its version 3.
+  bool tellsMusicState = false;
+
   /// The Undertone engine fronting this server, or null when there is none.
   /// Throws [Unreachable] when the server cannot be asked and nothing was
   /// kept, or when the engine cannot answer for now.
@@ -876,7 +905,7 @@ class Subsonic {
       ]) {
         _forgetKept(method, const {});
       }
-      addsMusic = findsByGenre = false;
+      addsMusic = findsByGenre = tellsMusicState = false;
       return null;
     }
     final versions = {
@@ -885,6 +914,7 @@ class Subsonic {
     };
     addsMusic = versions.containsKey('streamlineMusic');
     findsByGenre = versions['streamlineMusic']?.contains(2) ?? false;
+    tellsMusicState = versions['streamlineMusic']?.contains(3) ?? false;
     if (!versions.containsKey('undertone')) return null;
     try {
       final features = {
