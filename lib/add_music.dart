@@ -77,10 +77,13 @@ class _AddBodyState extends State<_AddBody> {
         albumId: kind == 'track' ? hit.albumId : null,
       );
     } on SubsonicError catch (e) {
-      if (!mounted) return toast(e.message);
+      final message = e is ServerFault
+          ? '${e.message} Your request may already be saved.'
+          : e.message;
+      if (!mounted) return toast(message);
       return setState(() {
         _busy = false;
-        _error = e.message;
+        _error = message;
       });
     }
     toast(outcome == 'added' ? 'Added to Streamline' : 'Request sent');

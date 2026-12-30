@@ -91,6 +91,7 @@ class _Server {
   var extensions = ['formPost', 'streamlineMusic'];
   var musicVersions = [1];
   var featuresFail = false;
+  var addCrashes = false;
   var genres = <String>[];
   final searches = <String>[];
   final genreSearches = <String>[];
@@ -161,6 +162,7 @@ class _Server {
           }
         case 'streamline/addMusic':
           adds.add(req.url.queryParameters);
+          if (addCrashes) return http.Response('internal error', 500);
           answer = await onAdd(req.url.queryParameters);
         default:
           answer = _failed(70, 'Not found');
@@ -768,6 +770,25 @@ void main() {
       expect(find.text('Add to Streamline'), findsOneWidget);
       expect(
         _inSheet(find.text('Streamline could not take the request')),
+        findsOneWidget,
+      );
+      expect(tester.widget<PillButton>(_add).onTap, isNotNull);
+    });
+
+    testWidgets('a server that crashes may have saved the request', (
+      tester,
+    ) async {
+      final server = _Server()..addCrashes = true;
+      await open(tester, server, 'Time Moves Slow');
+      await tester.tap(_add);
+      await tester.pumpAndSettle();
+      expect(
+        _inSheet(
+          find.text(
+            'The server ran into a problem (HTTP 500). Your request may '
+            'already be saved.',
+          ),
+        ),
         findsOneWidget,
       );
       expect(tester.widget<PillButton>(_add).onTap, isNotNull);

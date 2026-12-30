@@ -20,6 +20,12 @@ class Unreachable extends SubsonicError {
   Unreachable(Object cause) : super('Can’t reach the server ($cause)');
 }
 
+/// The server failed while it handled the call: what was asked may be done.
+class ServerFault extends SubsonicError {
+  ServerFault(int status)
+    : super('The server ran into a problem (HTTP $status).');
+}
+
 typedef Json = Map<String, dynamic>;
 
 /// A hit of the search outside the library (Streamline's `streamlineMusic`):
@@ -548,6 +554,7 @@ class Subsonic {
     try {
       body = jsonDecode(utf8.decode(res.bodyBytes));
     } on FormatException {
+      if (res.statusCode >= 500) throw ServerFault(res.statusCode);
       throw SubsonicError(
         'This address doesn’t answer like a Subsonic server (HTTP ${res.statusCode}).',
       );
