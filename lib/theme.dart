@@ -1,3 +1,4 @@
+import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 
 /// Colour tokens of the Undertone design canvas (`t` in Main.dc.html).
@@ -133,6 +134,13 @@ TextStyle ts(
 /// Screen title (`hTitle`) and section title (`hSection`) of the canvas.
 TextStyle hTitle(UT t) => ts(24, 700, display: true, height: 1.2, color: t.tx);
 TextStyle hSection(UT t) => ts(20, 700, display: true, color: t.tx);
+
+/// The status bar's icons for what is behind them: light ones [onDark].
+SystemUiOverlayStyle statusBar({required bool onDark}) => SystemUiOverlayStyle(
+  statusBarIconBrightness: onDark ? Brightness.light : Brightness.dark,
+  // iOS names the bar's own brightness instead of its icons'.
+  statusBarBrightness: onDark ? Brightness.dark : Brightness.light,
+);
 
 const easeOut = Cubic(.2, .8, .2, 1);
 

@@ -2,6 +2,7 @@ import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
 
+import 'package:flutter/rendering.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:http/http.dart' as http;
@@ -45,6 +46,9 @@ var _firstBatch = ['d', 'e'];
 /// The artist's top songs on the fake server.
 var _top = <String>[];
 
+/// The cover id of the artist's photo on the fake server.
+String? _photo;
+
 /// The error the fake server's radio answers with, when it has one.
 String? _radioError;
 
@@ -79,7 +83,7 @@ final _server = Subsonic(
         },
       }),
       'getArtist' => _ok({
-        'artist': {'id': 'ar-1', 'name': 'Helloween'},
+        'artist': {'id': 'ar-1', 'name': 'Helloween', 'coverArt': ?_photo},
       }),
       'getTopSongs' => _ok({
         'topSongs': {
@@ -100,6 +104,14 @@ final _server = Subsonic(
 Engine _engine(Set<String> features, {int discovery = 2}) => Engine(
   features,
   EnginePrefs.fromJson({'enabled': true, 'discovery': discovery}),
+);
+
+/// Enough for a cover to be read from the disk, or refused by the network.
+const _diskTime = Duration(milliseconds: 200);
+
+/// A PNG of one transparent pixel.
+final _pixel = base64Decode(
+  'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNkYPhfDwAChwGA60e6kgAAAABJRU5ErkJggg==',
 );
 
 const RadioTuning _tuning = (seeds: ['ar-1'], eras: [1980], discovery: 3);
@@ -183,6 +195,7 @@ void main() {
     _firstBatch = ['d', 'e'];
     _radioError = null;
     _top = [];
+    _photo = null;
     app
       ..api = _server
       ..engine = _engine(const {'continuation', 'radio'})
@@ -293,6 +306,44 @@ void main() {
     await _pump(tester, const ArtistScreen('ar-1'));
     expect(find.text('Albums'), findsOneWidget);
     expect(find.text('Top songs'), findsNothing);
+  });
+
+  testWidgets('an artist\'s photo fills the top of the page and folds into a '
+      'bar with the name', (tester) async {
+    _photo = 'ar-photo';
+    _top = [for (var i = 0; i < 40; i++) 'p$i'];
+    final file = cacheFile('covers', '${_server.base} ar-photo 1200');
+    file.parent.createSync(recursive: true);
+    file.writeAsBytesSync(_pixel);
+    tester.view.padding = const FakeViewPadding(top: 50);
+    await _pump(tester, const ArtistScreen('ar-1'));
+    await tester.runAsync(() => Future<void>.delayed(_diskTime));
+    await tester.pumpAndSettle();
+    tester.view.physicalSize = const Size(400, 800);
+    await tester.pumpAndSettle();
+    final header = find.byType(SliverPersistentHeader);
+    double height() =>
+        tester.renderObject<RenderSliver>(header).geometry!.paintExtent;
+    expect(height(), 300);
+    // The name on the photo and the one of the bar, which is hidden.
+    expect(find.text('Helloween'), findsNWidgets(2));
+    await tester.drag(find.byType(CustomScrollView), const Offset(0, -600));
+    await tester.pumpAndSettle();
+    expect(height(), 50 + 48);
+    expect(tester.getTopLeft(find.byType(IconTap).first).dy, greaterThan(49));
+  });
+
+  testWidgets('an artist whose photo does not load has the plain header', (
+    tester,
+  ) async {
+    _photo = 'ar-gone';
+    await _pump(tester, const ArtistScreen('ar-1'));
+    expect(find.byType(SliverPersistentHeader), findsOneWidget);
+    await tester.runAsync(() => Future<void>.delayed(_diskTime));
+    await tester.pumpAndSettle();
+    expect(find.byType(SliverPersistentHeader), findsNothing);
+    expect(find.text('Helloween'), findsOneWidget);
+    expect(find.text('0 albums'), findsOneWidget);
   });
 
   testWidgets('Radio on an artist page says why the engine gave no radio', (

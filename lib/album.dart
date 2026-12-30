@@ -1,3 +1,5 @@
+import 'dart:math';
+
 import 'package:material_ui/material_ui.dart';
 
 import 'app.dart';
@@ -406,7 +408,7 @@ class _AlbumTile extends StatelessWidget {
   }
 }
 
-class ArtistScreen extends StatefulWidget {
+class ArtistScreen extends StatefulWidget implements EdgeToEdge {
   const ArtistScreen(this.id, {super.key});
   final String id;
 
@@ -423,18 +425,38 @@ class _ArtistScreenState extends State<ArtistScreen> {
   @override
   Widget build(BuildContext context) => Loader<Artist>(
     future: _artist,
+    failed: (_, message) => SafeArea(bottom: false, child: message),
     builder: (context, artist) => _ArtistBody(artist, _top),
   );
 }
 
-class _ArtistBody extends StatelessWidget {
+class _ArtistBody extends StatefulWidget {
   const _ArtistBody(this.artist, this.top);
   final Artist artist;
   final Future<List<Song>> top;
 
+  @override
+  State<_ArtistBody> createState() => _ArtistBodyState();
+}
+
+class _ArtistBodyState extends State<_ArtistBody> {
+  Artist get artist => widget.artist;
+
+  /// The artist's photo; null without one, or when it cannot be shown.
+  late ImageProvider? _photo = switch (artist.coverArt) {
+    // Wider than any [Cover]: it spans the page.
+    final art? => app.cover(art, 1200),
+    null => null,
+  };
+
+  /// The page falls back to its plain header.
+  void _noPhoto() => WidgetsBinding.instance.addPostFrameCallback((_) {
+    if (mounted) setState(() => _photo = null);
+  });
+
   /// Nothing while the server has not answered, or when it has no top songs.
   Widget _topSongs(UT t) => FutureBuilder<List<Song>>(
-    future: top,
+    future: widget.top,
     builder: (context, snap) {
       final songs = snap.data ?? const <Song>[];
       if (songs.isEmpty) return const SizedBox.shrink();
@@ -471,25 +493,41 @@ class _ArtistBody extends StatelessWidget {
   Widget build(BuildContext context) {
     final t = UT.of(context);
     final count = artist.albums.length;
-    return CustomScrollView(
+    final albums = '$count ${count == 1 ? 'album' : 'albums'}';
+    final photo = _photo;
+    final page = CustomScrollView(
       slivers: [
+        if (photo != null)
+          // The page can be narrower than the window.
+          SliverLayoutBuilder(
+            builder: (context, box) => SliverPersistentHeader(
+              pinned: true,
+              delegate: _PhotoHeader(
+                photo: photo,
+                name: artist.name,
+                sub: albums,
+                width: box.crossAxisExtent,
+                top: MediaQuery.paddingOf(context).top,
+                onError: _noPhoto,
+              ),
+            ),
+          ),
         SliverToBoxAdapter(
           child: Padding(
             padding: const EdgeInsets.symmetric(horizontal: 16),
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                DetailBar(color: t.tx),
-                const SizedBox(height: 14),
-                Text(
-                  artist.name,
-                  style: ts(26, 800, display: true, height: 1.1, color: t.tx),
-                ),
-                const SizedBox(height: 6),
-                Text(
-                  '$count ${count == 1 ? 'album' : 'albums'}',
-                  style: ts(13, 400, color: t.tx2),
-                ),
+                if (photo == null) ...[
+                  DetailBar(color: t.tx),
+                  const SizedBox(height: 14),
+                  Text(
+                    artist.name,
+                    style: ts(26, 800, display: true, height: 1.1, color: t.tx),
+                  ),
+                  const SizedBox(height: 6),
+                  Text(albums, style: ts(13, 400, color: t.tx2)),
+                ],
                 const SizedBox(height: 14),
                 Wrap(
                   spacing: 8,
@@ -547,5 +585,197 @@ class _ArtistBody extends StatelessWidget {
         ),
       ],
     );
+    return photo == null ? SafeArea(bottom: false, child: page) : page;
   }
+}
+
+/// The artist's photo under the status bar with the name on it. Scrolling
+/// folds it into a bar that keeps the back button and the name.
+class _PhotoHeader extends SliverPersistentHeaderDelegate {
+  const _PhotoHeader({
+    required this.photo,
+    required this.name,
+    required this.sub,
+    required this.width,
+    required this.top,
+    required this.onError,
+  });
+  final ImageProvider photo;
+  final String name, sub;
+
+  /// The page's width and the height of the status bar over it.
+  final double width, top;
+  final VoidCallback onError;
+
+  static const _bar = 48.0;
+
+  @override
+  double get minExtent => top + _bar;
+
+  @override
+  double get maxExtent => max(width * .75, minExtent + 160);
+
+  @override
+  Widget build(BuildContext context, double shrink, bool overlaps) {
+    final t = UT.of(context);
+    final folded = (shrink / (maxExtent - minExtent)).clamp(0.0, 1.0);
+    // The name on the photo is gone before the bar's comes in.
+    final onPhoto = (1 - folded * 2).clamp(0.0, 1.0);
+    final inBar = ((folded - .75) * 4).clamp(0.0, 1.0);
+    return AnnotatedRegion(
+      value: statusBar(onDark: t.dark || inBar < .5),
+      child: ColoredBox(
+        color: t.bg,
+        child: ClipRect(
+          child: Stack(
+            fit: StackFit.expand,
+            children: [
+              Positioned(
+                // Slower than the page, so the photo sinks behind it.
+                top: -shrink * .5,
+                left: 0,
+                right: 0,
+                height: maxExtent,
+                child: Opacity(
+                  opacity: 1 - inBar,
+                  child: Image(
+                    image: photo,
+                    fit: BoxFit.cover,
+                    // Faces are in the upper half of most photos.
+                    alignment: const Alignment(0, -.5),
+                    gaplessPlayback: true,
+                    excludeFromSemantics: true,
+                    errorBuilder: (_, _, _) {
+                      onError();
+                      return const SizedBox();
+                    },
+                    frameBuilder: (_, child, frame, sync) => sync
+                        ? child
+                        : AnimatedOpacity(
+                            opacity: frame == null ? 0 : 1,
+                            duration: const Duration(milliseconds: 250),
+                            child: child,
+                          ),
+                  ),
+                ),
+              ),
+              // Dark under the status bar, the page's colour under the name.
+              Positioned(
+                top: 0,
+                left: 0,
+                right: 0,
+                height: top + _bar,
+                child: Opacity(
+                  opacity: 1 - inBar,
+                  child: const DecoratedBox(
+                    decoration: BoxDecoration(
+                      gradient: LinearGradient(
+                        begin: Alignment.topCenter,
+                        end: Alignment.bottomCenter,
+                        colors: [Color(0x80000000), Color(0x00000000)],
+                      ),
+                    ),
+                  ),
+                ),
+              ),
+              // Past the edge and solid before it: at a height that is not a
+              // whole pixel, the photo would show there as a line.
+              Positioned(
+                top: 0,
+                left: 0,
+                right: 0,
+                bottom: -1,
+                child: DecoratedBox(
+                  decoration: BoxDecoration(
+                    gradient: LinearGradient(
+                      begin: Alignment.topCenter,
+                      end: Alignment.bottomCenter,
+                      stops: const [.35, .75, .97],
+                      colors: [
+                        t.bg.withValues(alpha: 0),
+                        t.bg.withValues(alpha: .7),
+                        t.bg,
+                      ],
+                    ),
+                  ),
+                ),
+              ),
+              Positioned(
+                left: 16,
+                right: 16,
+                bottom: 0,
+                child: Opacity(
+                  opacity: onPhoto,
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(
+                        name,
+                        maxLines: 2,
+                        overflow: TextOverflow.ellipsis,
+                        style: ts(
+                          40,
+                          800,
+                          display: true,
+                          height: 1.05,
+                          color: t.tx,
+                        ),
+                      ),
+                      const SizedBox(height: 6),
+                      Text(sub, style: ts(13, 400, color: t.tx2)),
+                    ],
+                  ),
+                ),
+              ),
+              Positioned(
+                top: top,
+                left: 16,
+                right: 16,
+                height: _bar,
+                child: Row(
+                  children: [
+                    DecoratedBox(
+                      decoration: BoxDecoration(
+                        color: Color.fromRGBO(0, 0, 0, .45 * (1 - inBar)),
+                        shape: BoxShape.circle,
+                      ),
+                      child: IconTap(
+                        Icons.arrow_back_rounded,
+                        label: 'Back',
+                        color: Color.lerp(Colors.white, t.tx, inBar),
+                        onTap: () => Navigator.of(context).pop(),
+                      ),
+                    ),
+                    const SizedBox(width: 8),
+                    Expanded(
+                      child: ExcludeSemantics(
+                        excluding: inBar == 0,
+                        child: Opacity(
+                          opacity: inBar,
+                          child: Text(
+                            name,
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: hSection(t),
+                          ),
+                        ),
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+
+  @override
+  bool shouldRebuild(_PhotoHeader old) =>
+      photo != old.photo ||
+      name != old.name ||
+      sub != old.sub ||
+      width != old.width ||
+      top != old.top;
 }
