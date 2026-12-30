@@ -1113,6 +1113,10 @@ Future<T?> showUtSheet<T>(
 
 const _in = Duration(milliseconds: 320), _out = Duration(milliseconds: 220);
 
+/// A page that draws under the status bar and keeps its content clear of it;
+/// [push] does that for the others.
+abstract interface class EdgeToEdge {}
+
 /// Opens [page] inside the current tab; the mini player and nav bar stay.
 Future<T?> push<T>(BuildContext context, Widget page) {
   var nav = Navigator.of(context);
@@ -1127,7 +1131,8 @@ Future<T?> push<T>(BuildContext context, Widget page) {
     PageRouteBuilder<T>(
       transitionDuration: _in,
       reverseTransitionDuration: _out,
-      pageBuilder: (_, _, _) => page,
+      pageBuilder: (_, _, _) =>
+          page is EdgeToEdge ? page : SafeArea(bottom: false, child: page),
       // The two pages never show through each other: entering, the
       // background covers the old page at once and only the content fades
       // in; leaving, the content fades out first, then the background.

@@ -53,7 +53,11 @@ class UndertoneApp extends StatelessWidget {
         child: Center(
           child: ConstrainedBox(
             constraints: const BoxConstraints(maxWidth: 480),
-            child: child,
+            // A page that draws under the status bar may set its own.
+            child: AnnotatedRegion(
+              value: statusBar(onDark: UT.of(context).dark),
+              child: child!,
+            ),
           ),
         ),
       ),
@@ -100,7 +104,9 @@ class _ShellState extends State<Shell> {
         final typing = MediaQuery.viewInsetsOf(context).bottom > 0;
         return Scaffold(
           backgroundColor: t.bg,
+          // Each page keeps clear of the status bar itself, see [push].
           body: SafeArea(
+            top: false,
             bottom: false,
             child: Column(
               children: [
@@ -121,7 +127,10 @@ class _ShellState extends State<Shell> {
                               onGenerateRoute: (_) => MaterialPageRoute<void>(
                                 builder: (context) => ColoredBox(
                                   color: UT.of(context).bg,
-                                  child: _screens[i],
+                                  child: SafeArea(
+                                    bottom: false,
+                                    child: _screens[i],
+                                  ),
                                 ),
                               ),
                             ),
