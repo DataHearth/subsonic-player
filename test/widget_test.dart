@@ -5,11 +5,55 @@ import 'dart:math';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:subsonic_player/cache.dart';
 import 'package:subsonic_player/offline.dart';
 import 'package:subsonic_player/subsonic.dart';
+import 'package:subsonic_player/theme.dart';
+import 'package:subsonic_player/widgets.dart';
 
 void main() {
+  testWidgets('an open sheet follows a theme change', (tester) async {
+    Future<void> pump(Brightness b) => tester.pumpWidget(
+      MaterialApp(
+        theme: buildTheme(b),
+        home: Builder(
+          builder: (context) => TextButton(
+            onPressed: () => showUtSheet<void>(
+              context,
+              title: 'Title',
+              builder: (_) => const SizedBox(),
+            ),
+            child: const Text('Open'),
+          ),
+        ),
+      ),
+    );
+    (Color?, Color?) colours() => (
+      tester.widget<Text>(find.text('Title')).style!.color,
+      (tester
+                  .widgetList<Container>(
+                    find.ancestor(
+                      of: find.text('Title'),
+                      matching: find.byType(Container),
+                    ),
+                  )
+                  .first
+                  .decoration
+              as BoxDecoration?)
+          ?.color,
+    );
+
+    await pump(Brightness.dark);
+    await tester.tap(find.text('Open'));
+    await tester.pumpAndSettle();
+    expect(colours(), (UT.darkTokens.tx, UT.darkTokens.s1));
+
+    await pump(Brightness.light);
+    await tester.pumpAndSettle();
+    expect(colours(), (UT.lightTokens.tx, UT.lightTokens.s1));
+  });
+
   test('token auth builds a salted md5 and never sends the password', () {
     final api = Subsonic.login('https://music.example.org/', 'ann', 'sesame');
     final q = api.uri('ping').queryParameters;

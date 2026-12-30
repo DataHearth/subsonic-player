@@ -1053,7 +1053,6 @@ Future<T?> showUtSheet<T>(
   String? title,
   required WidgetBuilder builder,
 }) {
-  final t = UT.of(context);
   // The route would give the focus back to a text field when the sheet
   // closes, and the keyboard would come up again with it.
   FocusManager.instance.primaryFocus?.unfocus();
@@ -1062,52 +1061,56 @@ Future<T?> showUtSheet<T>(
     useRootNavigator: true,
     isScrollControlled: true,
     backgroundColor: Colors.transparent,
-    barrierColor: t.scrim,
-    builder: (context) => ConstrainedBox(
-      constraints: BoxConstraints(
-        maxHeight: MediaQuery.sizeOf(context).height * 0.88,
-      ),
-      child: Container(
-        decoration: BoxDecoration(
-          color: t.s1,
-          borderRadius: const BorderRadius.vertical(top: Radius.circular(28)),
+    barrierColor: UT.of(context).scrim,
+    builder: (context) {
+      // The sheet's own context: a theme change repaints it while it is open.
+      final t = UT.of(context);
+      return ConstrainedBox(
+        constraints: BoxConstraints(
+          maxHeight: MediaQuery.sizeOf(context).height * 0.88,
         ),
-        padding: EdgeInsets.fromLTRB(
-          20,
-          10,
-          20,
-          24 + MediaQuery.viewInsetsOf(context).bottom,
-        ),
-        child: SafeArea(
-          top: false,
-          child: SingleChildScrollView(
-            child: Column(
-              mainAxisSize: MainAxisSize.min,
-              crossAxisAlignment: CrossAxisAlignment.stretch,
-              children: [
-                Center(
-                  child: Container(
-                    width: 32,
-                    height: 4,
-                    margin: const EdgeInsets.symmetric(vertical: 6),
-                    decoration: BoxDecoration(
-                      color: t.tx3,
-                      borderRadius: BorderRadius.circular(2),
+        child: Container(
+          decoration: BoxDecoration(
+            color: t.s1,
+            borderRadius: const BorderRadius.vertical(top: Radius.circular(28)),
+          ),
+          padding: EdgeInsets.fromLTRB(
+            20,
+            10,
+            20,
+            24 + MediaQuery.viewInsetsOf(context).bottom,
+          ),
+          child: SafeArea(
+            top: false,
+            child: SingleChildScrollView(
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  Center(
+                    child: Container(
+                      width: 32,
+                      height: 4,
+                      margin: const EdgeInsets.symmetric(vertical: 6),
+                      decoration: BoxDecoration(
+                        color: t.tx3,
+                        borderRadius: BorderRadius.circular(2),
+                      ),
                     ),
                   ),
-                ),
-                const SizedBox(height: 12),
-                if (title != null) ...[
-                  Text(title, style: ts(22, 800, display: true, color: t.tx)),
-                  const SizedBox(height: 16),
+                  const SizedBox(height: 12),
+                  if (title != null) ...[
+                    Text(title, style: ts(22, 800, display: true, color: t.tx)),
+                    const SizedBox(height: 16),
+                  ],
+                  builder(context),
                 ],
-                builder(context),
-              ],
+              ),
             ),
           ),
         ),
-      ),
-    ),
+      );
+    },
   );
 }
 
