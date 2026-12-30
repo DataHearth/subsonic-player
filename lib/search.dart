@@ -83,8 +83,8 @@ class _SearchScreenState extends State<SearchScreen> with Refresh {
   String? _genre;
   Future<List<_Hit>>? _hits;
 
-  /// The query the outside search was made for, and what it gave. An answer
-  /// counts only while [_outsideSeq] is still the number of its request.
+  /// The query or genre the outside search was made for, and what it gave. An
+  /// answer counts only while [_outsideSeq] is still the number of its request.
   String? _outsideFor;
   MusicSearch? _found;
   String? _outsideError;
@@ -144,9 +144,9 @@ class _SearchScreenState extends State<SearchScreen> with Refresh {
   void _run(String q) {
     q = q.trim();
     setState(() {
+      if (_genre != null || q != _outsideFor) _dropOutside();
       _genre = null;
       _hits = q.isEmpty ? null : _search(q);
-      if (q != _outsideFor) _dropOutside();
     });
   }
 
@@ -158,14 +158,14 @@ class _SearchScreenState extends State<SearchScreen> with Refresh {
     _outsideError = null;
   }
 
-  /// Searches outside the library unless that is not shown or already done
-  /// for [q]; a failed search is made again.
-  void _startOutside(String q) {
-    q = q.trim();
-    if (!app.addsMusic ||
-        _genre != null ||
+  /// Searches outside the library for the open genre, else for the text,
+  /// unless that is not shown or already done; a failed search is made again.
+  void _startOutside() {
+    final genre = _genre;
+    final q = genre ?? _ctl.text.trim();
+    if (!(genre == null ? app.addsMusic : app.findsByGenre) ||
         _scope == _library ||
-        q.length < _outsideMin ||
+        (genre == null && q.length < _outsideMin) ||
         (_outsideFor == q && _outsideError == null)) {
       return;
     }
@@ -176,15 +176,19 @@ class _SearchScreenState extends State<SearchScreen> with Refresh {
       _found = null;
       _outsideError = null;
     });
-    _askOutside(q, seq);
+    final api = app.api!;
+    _askOutside(
+      () => genre == null ? api.searchMusic(q) : api.searchMusicByGenre(q),
+      seq,
+    );
   }
 
-  Future<void> _askOutside(String q, int seq) async {
+  Future<void> _askOutside(Future<MusicSearch> Function() ask, int seq) async {
     try {
-      final r = await app.api!.searchMusic(q);
+      final r = await ask();
       if (seq != _outsideSeq) return;
       if (r.busy) {
-        _outsideRetry = Timer(_busyRetry, () => _askOutside(q, seq));
+        _outsideRetry = Timer(_busyRetry, () => _askOutside(ask, seq));
       } else {
         setState(() => _found = r);
       }
@@ -195,9 +199,8 @@ class _SearchScreenState extends State<SearchScreen> with Refresh {
 
   Future<void> _add(Outside hit) async {
     if (await showAddSheet(context, hit) != true || !mounted) return;
-    final q = _outsideFor;
     _dropOutside();
-    if (q != null) _startOutside(q);
+    _startOutside();
   }
 
   Future<List<_Hit>> _search(String q) async {
@@ -231,6 +234,7 @@ class _SearchScreenState extends State<SearchScreen> with Refresh {
       _genre = name;
       _hits = _byGenre(name);
     });
+    _startOutside();
   }
 
   void _clear() {
@@ -305,14 +309,14 @@ class _SearchScreenState extends State<SearchScreen> with Refresh {
                             _outsideDebounce?.cancel();
                             _outsideDebounce = Timer(
                               _outsidePause,
-                              () => _startOutside(q),
+                              _startOutside,
                             );
                           },
                           onSubmitted: (q) {
                             _debounce?.cancel();
                             _outsideDebounce?.cancel();
                             _run(q);
-                            _startOutside(q);
+                            _startOutside();
                           },
                         ),
                       ),
@@ -332,7 +336,7 @@ class _SearchScreenState extends State<SearchScreen> with Refresh {
                             on: _scope == i,
                             onTap: () {
                               setState(() => _scope = i);
-                              _startOutside(_ctl.text);
+                              _startOutside();
                             },
                           ),
                         ],
@@ -376,7 +380,7 @@ class _SearchScreenState extends State<SearchScreen> with Refresh {
             ),
           ],
         ),
-        if (!discover || _genre != null)
+        if (!discover)
           Loader<List<_Hit>>(
             future: _hits!,
             builder: (context, hits) => hits.isEmpty
@@ -387,23 +391,33 @@ class _SearchScreenState extends State<SearchScreen> with Refresh {
                     ],
                   ),
           ),
-        if (_genre == null && app.addsMusic && _scope != _library)
+        if (discover ||
+            (_scope != _library &&
+                (_genre == null ? app.addsMusic : app.findsByGenre)))
           _outside(t, heading: !discover),
       ],
     );
   }
 
   Widget _outside(UT t, {required bool heading}) {
+    final genre = _genre;
     final q = _ctl.text.trim();
     final found = _found;
-    final hits = [...?found?.artists, ...?found?.albums, ...?found?.songs];
+    final hits = [
+      for (final h in [...?found?.artists, ...?found?.albums, ...?found?.songs])
+        if (genre == null || h.state != 'library') h,
+    ];
     String? message;
-    if (q.length < _outsideMin) {
+    if (genre != null && !app.findsByGenre) {
+      message = 'Your server can’t look for new music by genre yet.';
+    } else if (genre == null && q.length < _outsideMin) {
       message = 'Type at least $_outsideMin characters.';
     } else if (_outsideError != null) {
       message = _outsideError;
     } else if (found != null && hits.isEmpty) {
-      message = 'Nothing outside your library matches “$q”.';
+      message = genre == null
+          ? 'Nothing outside your library matches “$q”.'
+          : 'Nothing outside your library in “$genre”.';
     }
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,

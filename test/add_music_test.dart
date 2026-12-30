@@ -23,12 +23,12 @@ Json _failed(int code, String message) => {
   },
 };
 
-Json _extensions(List<String> names) => _ok({
+Json _extensions(List<String> names, List<int> musicVersions) => _ok({
   'openSubsonicExtensions': [
     for (final n in names)
       {
         'name': n,
-        'versions': [1],
+        'versions': n == 'streamlineMusic' ? musicVersions : [1],
       },
   ],
 });
@@ -89,12 +89,16 @@ Json _found({
 /// the two Streamline methods.
 class _Server {
   var extensions = ['formPost', 'streamlineMusic'];
+  var musicVersions = [1];
   var featuresFail = false;
   var genres = <String>[];
   final searches = <String>[];
+  final genreSearches = <String>[];
   final adds = <Map<String, String>>[];
   Future<Json> Function(String query) onSearch = (_) async =>
       _found(artist: [_artist()], album: [_album()], song: [_song()]);
+  Future<Json> Function(String genre) onGenre = (_) async =>
+      _found(album: [_album()]);
   Future<Json> Function(Map<String, String> params) onAdd = (_) async => _ok({
     'musicAdd': {'outcome': 'added'},
   });
@@ -110,7 +114,7 @@ class _Server {
       final Json answer;
       switch (method) {
         case 'getOpenSubsonicExtensions':
-          answer = _extensions(extensions);
+          answer = _extensions(extensions, musicVersions);
         case 'search3':
           answer = _ok({
             'searchResult3': {
@@ -146,9 +150,15 @@ class _Server {
             },
           });
         case 'streamline/searchMusic':
-          final q = req.url.queryParameters['query']!;
-          searches.add(q);
-          answer = await onSearch(q);
+          final params = req.url.queryParameters;
+          if (params['genre'] case final genre?) {
+            genreSearches.add(genre);
+            answer = await onGenre(genre);
+          } else {
+            final q = params['query']!;
+            searches.add(q);
+            answer = await onSearch(q);
+          }
         case 'streamline/addMusic':
           adds.add(req.url.queryParameters);
           answer = await onAdd(req.url.queryParameters);
@@ -161,9 +171,8 @@ class _Server {
 }
 
 Future<void> _pump(WidgetTester tester, _Server server) async {
-  app
-    ..api = server.api
-    ..addsMusic = true;
+  app.api = server.api;
+  await app.loadEngine();
   await tester.pumpWidget(
     MaterialApp(
       scaffoldMessengerKey: messengerKey,
@@ -264,6 +273,16 @@ void main() {
               .api;
       await app.loadEngine();
       expect(app.addsMusic, isFalse);
+    });
+
+    test('version 2 finds music by genre', () async {
+      app.api = (_Server()).api;
+      await app.loadEngine();
+      expect(app.findsByGenre, isFalse);
+
+      app.api = (_Server()..musicVersions = [1, 2]).api;
+      await app.loadEngine();
+      expect(app.findsByGenre, isTrue);
     });
 
     testWidgets('Discover follows it, not the engine feature outside', (
@@ -377,16 +396,6 @@ void main() {
       expect(find.text('Not in your library'), findsNothing);
     });
 
-    testWidgets('a genre shows its albums under Discover', (tester) async {
-      final server = _Server()..genres = ['Jazz'];
-      await _pump(tester, server);
-      await tester.tap(find.text('Discover'));
-      await tester.pumpAndSettle();
-      await tester.tap(find.text('Jazz'));
-      await tester.pumpAndSettle();
-      expect(find.text('Jazz Album'), findsOneWidget);
-    });
-
     testWidgets('"In my library" does not ask, Discover shows only outside', (
       tester,
     ) async {
@@ -493,6 +502,96 @@ void main() {
       expect(find.text('In your library'), findsOneWidget);
       expect(find.text('Requested'), findsOneWidget);
       expect(find.byIcon(Icons.add_rounded), findsOneWidget);
+    });
+  });
+
+  group('a genre', () {
+    Future<void> open(
+      WidgetTester tester,
+      _Server server, {
+      String? scope,
+    }) async {
+      server.genres = ['Jazz'];
+      await _pump(tester, server);
+      if (scope != null) {
+        await tester.tap(find.text(scope));
+        await tester.pumpAndSettle();
+      }
+      await tester.tap(find.text('Jazz'));
+      await tester.pumpAndSettle();
+    }
+
+    testWidgets('follows the scope', (tester) async {
+      final server = _Server()..musicVersions = [1, 2];
+      await open(tester, server, scope: 'In my library');
+      expect(find.text('Jazz Album'), findsOneWidget);
+      expect(find.text('IV'), findsNothing);
+      expect(server.genreSearches, isEmpty);
+
+      await tester.tap(find.text('Discover'));
+      await tester.pumpAndSettle();
+      expect(server.genreSearches, ['Jazz'], reason: 'asked on switching');
+      expect(server.searches, isEmpty);
+      expect(find.text('Jazz Album'), findsNothing);
+      expect(find.text('IV'), findsOneWidget);
+
+      await tester.tap(find.text('Everything'));
+      await tester.pumpAndSettle();
+      expect(server.genreSearches, ['Jazz'], reason: 'already answered');
+      final library = tester.getTopLeft(find.text('Jazz Album')).dy;
+      final heading = tester.getTopLeft(find.text('Not in your library')).dy;
+      expect(library, lessThan(heading));
+      expect(find.text('IV'), findsOneWidget);
+    });
+
+    testWidgets('leaves out what the library has', (tester) async {
+      final server = _Server()
+        ..musicVersions = [1, 2]
+        ..onGenre = (_) async => _found(album: [_album(state: 'library')]);
+      await open(tester, server, scope: 'Discover');
+      expect(find.text('IV'), findsNothing);
+      expect(
+        find.text('Nothing outside your library in “Jazz”.'),
+        findsOneWidget,
+      );
+    });
+
+    testWidgets('asks again once something was added', (tester) async {
+      final server = _Server()..musicVersions = [1, 2];
+      await open(tester, server, scope: 'Discover');
+      await tester.tap(find.text('IV'));
+      await tester.pumpAndSettle();
+      await tester.tap(_add);
+      await tester.pumpAndSettle();
+      expect(server.adds.single, containsPair('id', 'mbal-2'));
+      expect(server.genreSearches, ['Jazz', 'Jazz']);
+      expect(server.searches, isEmpty);
+    });
+
+    testWidgets('typing its name searches the text', (tester) async {
+      final server = _Server()..musicVersions = [1, 2];
+      await open(tester, server, scope: 'Discover');
+      await _searchFor(tester, 'Jazz');
+      await tester.pumpAndSettle();
+      expect(server.searches, ['Jazz']);
+      expect(find.text('Time Moves Slow'), findsOneWidget);
+    });
+
+    testWidgets('says so when the server cannot look outside by genre', (
+      tester,
+    ) async {
+      final server = _Server();
+      await open(tester, server, scope: 'Discover');
+      const message = 'Your server can’t look for new music by genre yet.';
+      expect(server.genreSearches, isEmpty);
+      expect(find.text('Jazz Album'), findsNothing);
+      expect(find.text(message), findsOneWidget);
+
+      await tester.tap(find.text('Everything'));
+      await tester.pumpAndSettle();
+      expect(find.text('Jazz Album'), findsOneWidget);
+      expect(find.text(message), findsNothing);
+      expect(find.text('Not in your library'), findsNothing);
     });
   });
 

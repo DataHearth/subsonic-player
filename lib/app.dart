@@ -96,6 +96,9 @@ class AppState extends ChangeNotifier with Offline {
   /// engine or none.
   bool addsMusic = false;
 
+  /// Whether the server can also search outside its library by genre.
+  bool get findsByGenre => addsMusic && (api?.findsByGenre ?? false);
+
   /// Whether the engine provides [feature] and the user has recommendations
   /// on. Every engine-backed surface is built only when this holds.
   bool has(String feature) {

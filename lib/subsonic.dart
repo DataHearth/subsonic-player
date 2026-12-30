@@ -701,11 +701,20 @@ class Subsonic {
   }
 
   /// Artists, albums and songs of MusicBrainz that Streamline can add.
-  Future<MusicSearch> searchMusic(String query) async {
+  Future<MusicSearch> searchMusic(String query) =>
+      _searchMusic({'query': query});
+
+  /// Albums of [genre] that Streamline can add; needs [findsByGenre].
+  Future<MusicSearch> searchMusicByGenre(String genre) =>
+      _searchMusic({'genre': genre});
+
+  Future<MusicSearch> _searchMusic(Map<String, String> params) async {
     final r =
-        (await _ask('streamline/searchMusic', {
-              'query': query,
-            }, _musicPatience))['musicSearch']
+        (await _ask(
+              'streamline/searchMusic',
+              params,
+              _musicPatience,
+            ))['musicSearch']
             as Json? ??
         const {};
     return MusicSearch(
@@ -828,6 +837,9 @@ class Subsonic {
   /// which is announced whether or not an engine fronts the server.
   bool addsMusic = false;
 
+  /// Whether that extension also searches by genre, from its version 2.
+  bool findsByGenre = false;
+
   /// The Undertone engine fronting this server, or null when there is none.
   /// Throws [Unreachable] when the server cannot be asked and nothing was
   /// kept, or when the engine cannot answer for now.
@@ -847,15 +859,16 @@ class Subsonic {
       ]) {
         _forgetKept(method, const {});
       }
-      addsMusic = false;
+      addsMusic = findsByGenre = false;
       return null;
     }
-    final names = [
+    final versions = {
       for (final e in extensions['openSubsonicExtensions'] as List? ?? const [])
-        (e as Json)['name'],
-    ];
-    addsMusic = names.contains('streamlineMusic');
-    if (!names.contains('undertone')) return null;
+        (e as Json)['name']: e['versions'] as List? ?? const [],
+    };
+    addsMusic = versions.containsKey('streamlineMusic');
+    findsByGenre = versions['streamlineMusic']?.contains(2) ?? false;
+    if (!versions.containsKey('undertone')) return null;
     try {
       final features = {
         for (final f
