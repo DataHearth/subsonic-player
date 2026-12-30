@@ -15,6 +15,32 @@ Future<bool?> showAddSheet(BuildContext context, Outside hit) =>
       builder: (_) => _AddBody(hit),
     );
 
+/// What a page of the library can ask for: the rest of [artist], and of
+/// [album] when given. Null when the server cannot add it. The library does
+/// not say what Streamline already follows, so every level is offered; asking
+/// again for one that is followed changes nothing.
+Outside? outsideOf(Artist artist, [Album? album]) {
+  final artistId = artist.outsideId;
+  if (!app.addsMusic || artistId == null) return null;
+  final albumId = album?.outsideId;
+  if (albumId == null) {
+    return Outside.artist({
+      'id': artistId,
+      'name': artist.name,
+      'state': 'none',
+    });
+  }
+  return Outside.album({
+    'id': albumId,
+    'name': album!.name,
+    'artistId': artistId,
+    'artist': artist.name,
+    'artistState': 'none',
+    'year': album.year,
+    'state': 'none',
+  });
+}
+
 class _Level {
   const _Level(this.kind, this.label, this.detail, this.state);
   final String kind, label, detail, state;
@@ -43,7 +69,7 @@ class _AddBodyState extends State<_AddBody> {
     _Level(
       'artist',
       'The artist',
-      '${widget.hit.artist} · all albums',
+      '${widget.hit.artist} · albums, EPs and singles',
       widget.hit.artistState,
     ),
   ];

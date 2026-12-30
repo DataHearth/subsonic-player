@@ -2,6 +2,7 @@ import 'dart:math';
 
 import 'package:material_ui/material_ui.dart';
 
+import 'add_music.dart';
 import 'app.dart';
 import 'offline.dart';
 import 'sheets.dart';
@@ -9,11 +10,12 @@ import 'subsonic.dart';
 import 'theme.dart';
 import 'widgets.dart';
 
-/// Back button and optional "more" button on top of album, artist and
-/// playlist headers.
+/// Back button on top of album, artist and playlist headers, with an optional
+/// [action] or "more" button across from it.
 class DetailBar extends StatelessWidget {
-  const DetailBar({super.key, required this.color, this.onMore});
+  const DetailBar({super.key, required this.color, this.action, this.onMore});
   final Color color;
+  final Widget? action;
   final VoidCallback? onMore;
 
   @override
@@ -28,6 +30,7 @@ class DetailBar extends StatelessWidget {
           color: color,
           onTap: () => Navigator.of(context).pop(),
         ),
+        ?action,
         if (onMore != null)
           IconTap(
             Icons.more_horiz_rounded,
@@ -481,6 +484,11 @@ class _ArtistBodyState extends State<_ArtistBody> {
     },
   );
 
+  VoidCallback? get _onAdd => switch (outsideOf(artist)) {
+    null => null,
+    final outside => () => showAddSheet(context, outside),
+  };
+
   Future<void> _radio() async {
     try {
       await app.startRadio(artist.id, artist.name);
@@ -495,6 +503,7 @@ class _ArtistBodyState extends State<_ArtistBody> {
     final count = artist.albums.length;
     final albums = '$count ${count == 1 ? 'album' : 'albums'}';
     final photo = _photo;
+    final onAdd = _onAdd;
     final page = CustomScrollView(
       slivers: [
         if (photo != null)
@@ -508,6 +517,7 @@ class _ArtistBodyState extends State<_ArtistBody> {
                 sub: albums,
                 width: box.crossAxisExtent,
                 top: MediaQuery.paddingOf(context).top,
+                onAdd: onAdd,
                 onError: _noPhoto,
               ),
             ),
@@ -519,7 +529,17 @@ class _ArtistBodyState extends State<_ArtistBody> {
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
                 if (photo == null) ...[
-                  DetailBar(color: t.tx),
+                  DetailBar(
+                    color: t.tx,
+                    action: onAdd == null
+                        ? null
+                        : _AddTap(
+                            artist.name,
+                            color: t.tx,
+                            fill: t.s2,
+                            onTap: onAdd,
+                          ),
+                  ),
                   const SizedBox(height: 14),
                   Text(
                     artist.name,
@@ -589,8 +609,63 @@ class _ArtistBodyState extends State<_ArtistBody> {
   }
 }
 
+/// The button that asks Streamline for the rest of an artist. Its text folds
+/// away as [open] goes to 0, to leave the icon alone.
+class _AddTap extends StatelessWidget {
+  const _AddTap(
+    this.name, {
+    required this.color,
+    required this.fill,
+    required this.onTap,
+    this.open = 1,
+  });
+  final String name;
+  final Color color, fill;
+  final double open;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) => Tap(
+    onTap: onTap,
+    label: 'Add $name to Streamline',
+    child: ExcludeSemantics(
+      child: Container(
+        height: 44,
+        decoration: ShapeDecoration(color: fill, shape: const StadiumBorder()),
+        child: Row(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            SizedBox(width: 44, child: Icon(Icons.add_rounded, color: color)),
+            if (open > 0)
+              ClipRect(
+                child: Align(
+                  alignment: Alignment.centerLeft,
+                  widthFactor: open,
+                  child: Opacity(
+                    opacity: open,
+                    child: Padding(
+                      padding: const EdgeInsets.only(right: 16),
+                      child: MediaQuery.withClampedTextScaling(
+                        maxScaleFactor: 1.5,
+                        child: Text(
+                          'Add to Streamline',
+                          maxLines: 1,
+                          style: ts(14, 700, color: color),
+                        ),
+                      ),
+                    ),
+                  ),
+                ),
+              ),
+          ],
+        ),
+      ),
+    ),
+  );
+}
+
 /// The artist's photo under the status bar with the name on it. Scrolling
-/// folds it into a bar that keeps the back button and the name.
+/// folds it into a bar that keeps the buttons and the name.
 class _PhotoHeader extends SliverPersistentHeaderDelegate {
   const _PhotoHeader({
     required this.photo,
@@ -598,6 +673,7 @@ class _PhotoHeader extends SliverPersistentHeaderDelegate {
     required this.sub,
     required this.width,
     required this.top,
+    required this.onAdd,
     required this.onError,
   });
   final ImageProvider photo;
@@ -605,6 +681,7 @@ class _PhotoHeader extends SliverPersistentHeaderDelegate {
 
   /// The page's width and the height of the status bar over it.
   final double width, top;
+  final VoidCallback? onAdd;
   final VoidCallback onError;
 
   static const _bar = 48.0;
@@ -622,6 +699,8 @@ class _PhotoHeader extends SliverPersistentHeaderDelegate {
     // The name on the photo is gone before the bar's comes in.
     final onPhoto = (1 - folded * 2).clamp(0.0, 1.0);
     final inBar = ((folded - .75) * 4).clamp(0.0, 1.0);
+    final icon = Color.lerp(Colors.white, t.tx, inBar)!;
+    final fill = Color.fromRGBO(0, 0, 0, .45 * (1 - inBar));
     return AnnotatedRegion(
       value: statusBar(onDark: t.dark || inBar < .5),
       child: ColoredBox(
@@ -736,13 +815,13 @@ class _PhotoHeader extends SliverPersistentHeaderDelegate {
                   children: [
                     DecoratedBox(
                       decoration: BoxDecoration(
-                        color: Color.fromRGBO(0, 0, 0, .45 * (1 - inBar)),
+                        color: fill,
                         shape: BoxShape.circle,
                       ),
                       child: IconTap(
                         Icons.arrow_back_rounded,
                         label: 'Back',
-                        color: Color.lerp(Colors.white, t.tx, inBar),
+                        color: icon,
                         onTap: () => Navigator.of(context).pop(),
                       ),
                     ),
@@ -761,6 +840,16 @@ class _PhotoHeader extends SliverPersistentHeaderDelegate {
                         ),
                       ),
                     ),
+                    if (onAdd case final onAdd?) ...[
+                      const SizedBox(width: 8),
+                      _AddTap(
+                        name,
+                        color: icon,
+                        fill: fill,
+                        open: onPhoto,
+                        onTap: onAdd,
+                      ),
+                    ],
                   ],
                 ),
               ),
@@ -777,5 +866,6 @@ class _PhotoHeader extends SliverPersistentHeaderDelegate {
       name != old.name ||
       sub != old.sub ||
       width != old.width ||
-      top != old.top;
+      top != old.top ||
+      (onAdd == null) != (old.onAdd == null);
 }

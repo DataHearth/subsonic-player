@@ -6,6 +6,7 @@ import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:shared_preferences/shared_preferences.dart';
+import 'package:subsonic_player/album.dart';
 import 'package:subsonic_player/app.dart';
 import 'package:subsonic_player/search.dart';
 import 'package:subsonic_player/subsonic.dart';
@@ -85,6 +86,9 @@ Json _found({
   },
 });
 
+const _artistMbid = 'b1c2D3e4-0000-4000-8000-000000000001';
+const _albumMbid = 'b1c2d3e4-0000-4000-8000-000000000002';
+
 /// A server with a library of one song and, when [extensions] lists it,
 /// the two Streamline methods.
 class _Server {
@@ -92,6 +96,8 @@ class _Server {
   var musicVersions = [1];
   var featuresFail = false;
   var addCrashes = false;
+  var knowsMusicBrainz = true;
+  var artistName = 'Helloween';
   var genres = <String>[];
   final searches = <String>[];
   final genreSearches = <String>[];
@@ -126,6 +132,31 @@ class _Server {
                   'artist': 'Helloween',
                   'album': 'Keeper',
                 },
+              ],
+            },
+          });
+        case 'getArtist':
+          answer = _ok({
+            'artist': {
+              'id': 'ar-1',
+              'name': artistName,
+              'musicBrainzId': knowsMusicBrainz ? _artistMbid : '',
+              'album': [
+                {'id': 'al-1', 'name': 'Keeper', 'artist': 'Helloween'},
+              ],
+            },
+          });
+        case 'getAlbum':
+          answer = _ok({
+            'album': {
+              'id': 'al-1',
+              'name': 'Keeper',
+              'artist': artistName,
+              'artistId': 'ar-1',
+              'year': 1987,
+              'musicBrainzId': knowsMusicBrainz ? _albumMbid : '',
+              'song': [
+                {'id': 'tr-1', 'title': 'Library Song', 'artist': 'Helloween'},
               ],
             },
           });
@@ -172,14 +203,18 @@ class _Server {
   );
 }
 
-Future<void> _pump(WidgetTester tester, _Server server) async {
+Future<void> _pump(
+  WidgetTester tester,
+  _Server server, [
+  Widget page = const SearchScreen(),
+]) async {
   app.api = server.api;
   await app.loadEngine();
   await tester.pumpWidget(
     MaterialApp(
       scaffoldMessengerKey: messengerKey,
       theme: buildTheme(Brightness.dark),
-      home: const Scaffold(body: SearchScreen()),
+      home: Scaffold(body: page),
     ),
   );
   await tester.pumpAndSettle();
@@ -612,7 +647,10 @@ void main() {
       expect(_inSheet(find.text('The album')), findsOneWidget);
       expect(_inSheet(find.text('The artist')), findsOneWidget);
       expect(_inSheet(find.text('IV · 2016')), findsOneWidget);
-      expect(_inSheet(find.text('BADBADNOTGOOD · all albums')), findsOneWidget);
+      expect(
+        _inSheet(find.text('BADBADNOTGOOD · albums, EPs and singles')),
+        findsOneWidget,
+      );
     });
 
     testWidgets('offers album and artist from an album', (tester) async {
@@ -793,5 +831,70 @@ void main() {
       );
       expect(tester.widget<PillButton>(_add).onTap, isNotNull);
     });
+  });
+
+  group('a page of the library', () {
+    Future<void> openMenu(WidgetTester tester, _Server server) async {
+      await _pump(tester, server, const AlbumScreen('al-1'));
+      await tester.tap(find.bySemanticsLabel('More options').first);
+      await tester.pumpAndSettle();
+    }
+
+    testWidgets('an artist asks for the whole artist', (tester) async {
+      final server = _Server();
+      await _pump(tester, server, const ArtistScreen('ar-1'));
+      await tester.tap(
+        find.bySemanticsLabel('Add Helloween to Streamline').first,
+      );
+      await tester.pumpAndSettle();
+      expect(_inSheet(find.text('The album')), findsNothing);
+      expect(
+        _inSheet(find.text('Helloween · albums, EPs and singles')),
+        findsOneWidget,
+      );
+      await tester.tap(_add);
+      await tester.pumpAndSettle();
+      final sent = server.adds.single;
+      expect(sent, containsPair('kind', 'artist'));
+      expect(sent, containsPair('id', 'mbar-${_artistMbid.toLowerCase()}'));
+      expect(sent, containsPair('title', 'Helloween'));
+      expect(find.text('Added to Streamline'), findsOneWidget);
+    });
+
+    testWidgets('an album asks for the album or its artist', (tester) async {
+      final server = _Server();
+      await openMenu(tester, server);
+      await tester.tap(_inSheet(find.text('Add to Streamline')));
+      await tester.pumpAndSettle();
+      expect(_inSheet(find.text('Keeper · 1987')), findsOneWidget);
+      expect(_inSheet(find.text('The artist')), findsOneWidget);
+      await tester.tap(_add);
+      await tester.pumpAndSettle();
+      final sent = server.adds.single;
+      for (final (k, v) in [
+        ('kind', 'album'),
+        ('id', 'mbal-$_albumMbid'),
+        ('title', 'Keeper'),
+        ('artistId', 'mbar-${_artistMbid.toLowerCase()}'),
+        ('artistName', 'Helloween'),
+      ]) {
+        expect(sent, containsPair(k, v));
+      }
+    });
+
+    for (final (why, server) in [
+      ('refuses compilations', () => _Server()..artistName = 'Various Artists'),
+      ('cannot add', () => _Server()..extensions = ['formPost']),
+      ('gives no MusicBrainz id', () => _Server()..knowsMusicBrainz = false),
+    ]) {
+      testWidgets('offers nothing on a server that $why', (tester) async {
+        await _pump(tester, server(), const ArtistScreen('ar-1'));
+        expect(find.text('Radio'), findsOneWidget);
+        expect(find.byIcon(Icons.add_rounded), findsNothing);
+        await openMenu(tester, server());
+        expect(_inSheet(find.text('Share')), findsOneWidget);
+        expect(_inSheet(find.text('Add to Streamline')), findsNothing);
+      });
+    }
   });
 }

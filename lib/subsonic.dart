@@ -176,6 +176,14 @@ class Song {
   }
 }
 
+/// The id Streamline takes for something of the library by [artist], or null
+/// when the server gives no MusicBrainz id for it. Compilations have none:
+/// MusicBrainz files them under "Various Artists", which Streamline refuses.
+String? _outsideId(String kind, Object? mbid, Object? artist) =>
+    mbid is String && mbid.isNotEmpty && artist != 'Various Artists'
+    ? '$kind-${mbid.toLowerCase()}'
+    : null;
+
 class Album {
   Album.fromJson(Json j)
     : json = j,
@@ -183,6 +191,7 @@ class Album {
       name = (j['name'] ?? j['title'] ?? j['album']) as String? ?? '',
       artist = j['artist'] as String? ?? '',
       artistId = j['artistId']?.toString(),
+      outsideId = _outsideId('mbal', j['musicBrainzId'], j['artist']),
       coverArt = j['coverArt']?.toString(),
       songCount = (j['songCount'] as num?)?.toInt() ?? 0,
       duration = (j['duration'] as num?)?.toInt() ?? 0,
@@ -195,7 +204,7 @@ class Album {
 
   final Json json;
   final String id, name, artist;
-  final String? artistId, coverArt, genre;
+  final String? artistId, outsideId, coverArt, genre;
   final int songCount, duration;
   final int? year;
   final DateTime? created, played;
@@ -207,13 +216,14 @@ class Artist {
   Artist.fromJson(Json j)
     : id = '${j['id']}',
       name = j['name'] as String? ?? '',
+      outsideId = _outsideId('mbar', j['musicBrainzId'], j['name']),
       coverArt = j['coverArt']?.toString(),
       albumCount = (j['albumCount'] as num?)?.toInt() ?? 0,
       starred = j['starred'] != null,
       albums = _list(j['album'], Album.fromJson);
 
   final String id, name;
-  final String? coverArt;
+  final String? outsideId, coverArt;
   final int albumCount;
   bool starred;
   final List<Album> albums;

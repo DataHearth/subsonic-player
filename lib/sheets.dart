@@ -1,6 +1,7 @@
 import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 
+import 'add_music.dart';
 import 'album.dart';
 import 'app.dart';
 import 'jam.dart';
@@ -1142,6 +1143,18 @@ class _MoreBodyState extends State<_MoreBody> {
           Icons.person_rounded,
           'Go to artist',
           () => _open(ArtistScreen(artistId)),
+        ),
+      if (app.addsMusic && album?.outsideId != null && artistId != null)
+        (
+          Icons.add_rounded,
+          'Add to Streamline',
+          () => _run(() async {
+            final caller = widget.caller;
+            final outside = outsideOf(await app.api!.artist(artistId), album);
+            if (outside != null && caller.mounted) {
+              await showAddSheet(caller, outside);
+            }
+          }),
         ),
       if (pl == null)
         (
