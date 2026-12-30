@@ -233,6 +233,19 @@ void main() {
       expect(find.text('LIVE'), findsOneWidget);
     });
 
+    testWidgets('the mini player centres its cover and its button', (
+      tester,
+    ) async {
+      _queue([_song('a')]);
+      await _pump(
+        tester,
+        const Align(alignment: Alignment.bottomCenter, child: MiniPlayer()),
+      );
+      final bar = tester.getCenter(find.byType(AnimatedContainer)).dy;
+      expect(tester.getCenter(find.byType(Cover)).dy, bar);
+      expect(tester.getCenter(find.byType(IconTap)).dy, bar);
+    });
+
     testWidgets('nothing happens while a station is live', (tester) async {
       app.live = Station.fromJson({'id': 'st-1', 'name': 'FIP'});
       await _pump(tester, const SizedBox());

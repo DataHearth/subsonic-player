@@ -255,6 +255,8 @@ class MiniPlayer extends StatelessWidget {
                 borderRadius: BorderRadius.circular(10),
               ),
               child: Stack(
+                // The row fills the bar, which centres what is in it.
+                fit: StackFit.expand,
                 children: [
                   Padding(
                     padding: const EdgeInsets.only(left: 8, right: 4),
