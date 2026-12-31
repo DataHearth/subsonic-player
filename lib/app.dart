@@ -683,6 +683,10 @@ class AppState extends ChangeNotifier with Offline {
     _applyGain();
     notifyListeners();
     unawaited(player.play());
+    await _loadStation(station);
+  }
+
+  Future<void> _loadStation(Station station) async {
     try {
       await player.setAudioSources([
         AudioSource.uri(
@@ -697,6 +701,28 @@ class AppState extends ChangeNotifier with Offline {
       }
     }
   }
+
+  /// Follows a change of [station] on the server. If it is the one in the
+  /// player, a new stream URL is loaded, playing or paused as it was.
+  // ponytail: a new name alone reaches the system's media controls the next
+  // time the station is played; reloading for it would cut the sound.
+  void stationChanged(Station station) {
+    _liveSet = [for (final s in _liveSet) s.id == station.id ? station : s];
+    final before = live;
+    if (before?.id != station.id) return;
+    live = station;
+    notifyListeners();
+    if (before!.streamUrl != station.streamUrl) {
+      unawaited(_loadStation(station));
+    }
+  }
+
+  /// Next and previous no longer reach the station [id]; if it is playing, it
+  /// goes on.
+  void stationDeleted(String id) => _liveSet = [
+    for (final s in _liveSet)
+      if (s.id != id || identical(s, live)) s,
+  ];
 
   /// What the engine's radio is asked for [seeds] (song, album or artist
   /// ids); null without that engine, and without a seed, which its radio

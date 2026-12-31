@@ -233,6 +233,8 @@ class Playlist {
 }
 
 class Station {
+  Station(this.id, this.name, this.streamUrl, [this.homePageUrl]);
+
   Station.fromJson(Json j)
     : id = '${j['id']}',
       name = j['name'] as String? ?? '',
@@ -504,16 +506,22 @@ class Subsonic {
     if (file != null && file.existsSync()) file.deleteSync();
   }
 
-  /// Makes [answer] what a kept [method] answers from now on, for a call
-  /// that changed it on the server.
-  void _replaceKept(String method, Map<String, Object?> params, Json answer) {
+  /// After a call that changed on the server what a kept [method] answers:
+  /// the next ask goes to the server, and a check made before the change
+  /// keeps nothing when it lands. The file it is kept in, null without one.
+  File? _outdate(String method, Map<String, Object?> params) {
     final slot = _kept(method, params);
-    if (slot == null) return;
+    if (slot == null) return null;
     final (key, file) = slot;
     _replaced.update(key, (n) => n + 1, ifAbsent: () => 1);
     _checking.remove(key);
-    file.writeAsStringSync(jsonEncode(answer));
+    return file;
   }
+
+  /// Makes [answer] what a kept [method] answers from now on, for a call
+  /// that changed it on the server.
+  void _replaceKept(String method, Map<String, Object?> params, Json answer) =>
+      _outdate(method, params)?.writeAsStringSync(jsonEncode(answer));
 
   static const _patience = Duration(seconds: 20);
 
@@ -783,13 +791,33 @@ class Subsonic {
     Station.fromJson,
   );
 
-  Future<void> createStation(String name, String streamUrl) => call(
+  /// Changing the stations is for admin accounts on most servers; the others
+  /// get an error.
+  Future<void> createStation(String name, String streamUrl) => _changeStations(
     'createInternetRadioStation',
     {'name': name, 'streamUrl': streamUrl},
   );
 
+  /// The server replaces the whole station: a field left out is cleared.
+  Future<void> updateStation(Station s) =>
+      _changeStations('updateInternetRadioStation', {
+        'id': s.id,
+        'name': s.name,
+        'streamUrl': s.streamUrl,
+        // The answers spell it homePageUrl.
+        'homepageUrl': s.homePageUrl,
+      });
+
   Future<void> deleteStation(String id) =>
-      call('deleteInternetRadioStation', {'id': id});
+      _changeStations('deleteInternetRadioStation', {'id': id});
+
+  Future<void> _changeStations(
+    String method,
+    Map<String, Object?> params,
+  ) async {
+    await call(method, params);
+    _outdate('getInternetRadioStations', const {});
+  }
 
   Future<void> scrobble(String id, {bool submission = true}) =>
       call('scrobble', {'id': id, 'submission': submission});

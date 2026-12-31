@@ -28,6 +28,7 @@ class _Item {
     this.played,
     this.created,
     this.dlKey,
+    this.station,
   });
   final int i;
   final _Kind kind;
@@ -42,6 +43,9 @@ class _Item {
 
   /// Key of the [Pack] this item is downloaded as, for those that can be.
   final String? dlKey;
+
+  /// The internet radio station this item is, which can be changed.
+  final Station? station;
   bool get downloaded => dlKey != null && app.isDownloaded(dlKey!);
 }
 
@@ -175,6 +179,7 @@ class _LibraryScreenState extends State<LibraryScreen> with Refresh {
           () => app.playStation(s, stations),
           played: app.playedAt('station:${s.id}'),
           radio: true,
+          station: s,
         ),
       for (final (m, look) in daily.map((m) => (m, MixLook.of(m))))
         _Item(
@@ -223,7 +228,10 @@ class _LibraryScreenState extends State<LibraryScreen> with Refresh {
     ];
   }
 
+  bool get _onRadios => _chips[_chip] == 'Radios';
+
   Future<void> _create() async {
+    if (_onRadios) return showStationSheet(context);
     if (await showCreateSheet(context) == true && mounted) {
       setState(() => _items = _load());
     }
@@ -373,7 +381,7 @@ class _LibraryScreenState extends State<LibraryScreen> with Refresh {
                 ),
                 IconTap(
                   Icons.add_rounded,
-                  label: 'Create playlist',
+                  label: _onRadios ? 'Add a station' : 'Create playlist',
                   size: 22,
                   onTap: _create,
                 ),
@@ -563,6 +571,17 @@ class _Tile extends StatelessWidget {
       borderRadius: BorderRadius.circular(radius),
       child: art,
     );
+    final station = it.station;
+    final more = station == null
+        ? null
+        : IconTap(
+            Icons.more_vert_rounded,
+            label: 'Options for ${station.name}',
+            size: 20,
+            box: 40,
+            color: t.tx3,
+            onTap: () => showStationMoreSheet(context, station),
+          );
     if (grid) {
       return Tap(
         onTap: it.onTap,
@@ -571,12 +590,19 @@ class _Tile extends StatelessWidget {
           children: [
             AspectRatio(aspectRatio: 1, child: cover),
             const SizedBox(height: 6),
-            TwoLine(
-              it.title,
-              it.sub,
-              size: 14,
-              gap: 6,
-              downloaded: it.downloaded,
+            Row(
+              children: [
+                Expanded(
+                  child: TwoLine(
+                    it.title,
+                    it.sub,
+                    size: 14,
+                    gap: 6,
+                    downloaded: it.downloaded,
+                  ),
+                ),
+                ?more,
+              ],
             ),
           ],
         ),
@@ -590,6 +616,7 @@ class _Tile extends StatelessWidget {
       sub: it.sub,
       labelGap: 4,
       downloaded: it.downloaded,
+      trailing: [?more],
     );
   }
 }

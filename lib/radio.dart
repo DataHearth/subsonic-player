@@ -4,6 +4,7 @@ import 'package:material_ui/material_ui.dart';
 
 import 'app.dart';
 import 'settings.dart';
+import 'sheets.dart';
 import 'subsonic.dart';
 import 'theme.dart';
 import 'widgets.dart';
@@ -103,7 +104,7 @@ class _RadioScreenState extends State<RadioScreen> with Refresh {
   Future<List<Station>> _loadStations() => app.api!.stations(kept: true);
 
   @override
-  void reload() => _stations = _loadStations();
+  void reload() => _stations = _loadStations()..ignore();
 
   bool get _outside => app.flag('radioOutside', true);
 
@@ -259,19 +260,6 @@ class _RadioScreenState extends State<RadioScreen> with Refresh {
       toast(e.message);
     } finally {
       if (mounted) setState(() => _starting = false);
-    }
-  }
-
-  Future<void> _addStation() async {
-    final r = await _showStationSheet(context);
-    if (r == null) return;
-    try {
-      await app.api!.createStation(r.$1, r.$2);
-      if (!mounted) return;
-      setState(() => _stations = _loadStations());
-      toast('Station added');
-    } on SubsonicError catch (e) {
-      toast(e.message);
     }
   }
 
@@ -859,14 +847,26 @@ class _RadioScreenState extends State<RadioScreen> with Refresh {
                   sub: Uri.tryParse(s.streamUrl)?.host ?? s.streamUrl,
                   minHeight: 64,
                   onAir: app.live?.id == s.id,
-                  trailing: app.live?.id == s.id ? const _LiveBadge() : null,
+                  trailing: Row(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      if (app.live?.id == s.id) const _LiveBadge(),
+                      IconTap(
+                        Icons.more_vert_rounded,
+                        label: 'Options for ${s.name}',
+                        size: 20,
+                        color: t.tx3,
+                        onTap: () => showStationMoreSheet(context, s),
+                      ),
+                    ],
+                  ),
                   onTap: () => app.playStation(s, stations),
                 ),
             ],
           );
         },
       ),
-      _addRow(t, 'Add a station', _addStation),
+      _addRow(t, 'Add a station', () => showStationSheet(context)),
     ],
   );
 
@@ -1096,68 +1096,6 @@ class _SaveSheetState extends State<_SaveSheet> {
           ),
         ),
         PillButton('Save', onTap: () => Navigator.of(context).pop(_name.text)),
-      ],
-    );
-  }
-}
-
-Future<(String, String)?> _showStationSheet(BuildContext context) =>
-    showUtSheet<(String, String)>(
-      context,
-      title: 'Add a station',
-      builder: (_) => const _StationSheet(),
-    );
-
-class _StationSheet extends StatefulWidget {
-  const _StationSheet();
-
-  @override
-  State<_StationSheet> createState() => _StationSheetState();
-}
-
-class _StationSheetState extends State<_StationSheet> {
-  final _name = TextEditingController();
-  final _url = TextEditingController();
-
-  @override
-  void dispose() {
-    _name.dispose();
-    _url.dispose();
-    super.dispose();
-  }
-
-  void _add() {
-    final url = _url.text.trim();
-    if (!(Uri.tryParse(url)?.hasScheme ?? false)) {
-      toast('Enter a stream URL');
-      return;
-    }
-    final name = _name.text.trim();
-    Navigator.of(context).pop((name.isEmpty ? 'My station' : name, url));
-  }
-
-  @override
-  Widget build(BuildContext context) {
-    final t = UT.of(context);
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.stretch,
-      spacing: 14,
-      children: [
-        _labelled(t, 'Name', UtField(controller: _name, hint: 'My station')),
-        _labelled(
-          t,
-          'Stream URL',
-          UtField(
-            controller: _url,
-            hint: 'https://stream.example.org/live.mp3',
-            keyboard: TextInputType.url,
-          ),
-        ),
-        Text(
-          'Saved on your server as an internet radio station, so every Undertone app sees it.',
-          style: ts(12, 400, color: t.tx3, height: 1.45),
-        ),
-        PillButton('Add station', onTap: _add),
       ],
     );
   }

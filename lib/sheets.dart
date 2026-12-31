@@ -14,8 +14,14 @@ Color danger(UT t) =>
     t.dark ? const Color(0xFFFF7B72) : const Color(0xFFB42318);
 
 class _Header extends StatelessWidget {
-  const _Header({required this.artId, required this.title, required this.sub});
+  const _Header({
+    required this.artId,
+    required this.title,
+    required this.sub,
+    this.icon = Icons.music_note_rounded,
+  });
   final String? artId;
+  final IconData icon;
   final String title, sub;
 
   @override
@@ -28,7 +34,7 @@ class _Header extends StatelessWidget {
       ),
       child: Row(
         children: [
-          Cover(artId, size: 52, radius: 6),
+          Cover(artId, size: 52, radius: 6, icon: icon),
           const SizedBox(width: 12),
           Expanded(
             child: Column(
@@ -51,6 +57,34 @@ class _Header extends StatelessWidget {
             ),
           ),
         ],
+      ),
+    );
+  }
+}
+
+/// One action of a "more options" sheet.
+class _ActionRow extends StatelessWidget {
+  const _ActionRow(this.icon, this.label, this.onTap);
+  final IconData icon;
+  final String label;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    final t = UT.of(context);
+    return Tap(
+      onTap: onTap,
+      child: ConstrainedBox(
+        constraints: const BoxConstraints(minHeight: 52),
+        child: Row(
+          children: [
+            SizedBox(width: 24, child: Icon(icon, size: 22, color: t.tx2)),
+            const SizedBox(width: 16),
+            Expanded(
+              child: Text(label, style: ts(15, 500, color: t.tx)),
+            ),
+          ],
+        ),
       ),
     );
   }
@@ -1281,24 +1315,7 @@ class _MoreBodyState extends State<_MoreBody> {
           )
         else
           for (final (icon, label, tap) in _actions())
-            Tap(
-              onTap: tap,
-              child: ConstrainedBox(
-                constraints: const BoxConstraints(minHeight: 52),
-                child: Row(
-                  children: [
-                    SizedBox(
-                      width: 24,
-                      child: Icon(icon, size: 22, color: t.tx2),
-                    ),
-                    const SizedBox(width: 16),
-                    Expanded(
-                      child: Text(label, style: ts(15, 500, color: t.tx)),
-                    ),
-                  ],
-                ),
-              ),
-            ),
+            _ActionRow(icon, label, tap),
       ],
     );
   }
@@ -1400,6 +1417,210 @@ class _CreateBodyState extends State<_CreateBody> {
             ),
           ),
         ),
+      ],
+    );
+  }
+}
+
+/// Adds an internet radio station, or changes [station] when it is given.
+Future<void> showStationSheet(BuildContext context, [Station? station]) =>
+    showUtSheet<void>(
+      context,
+      title: station == null ? 'Add a station' : 'Edit station',
+      builder: (_) => _StationBody(station),
+    );
+
+class _StationBody extends StatefulWidget {
+  const _StationBody(this.station);
+  final Station? station;
+
+  @override
+  State<_StationBody> createState() => _StationBodyState();
+}
+
+class _StationBodyState extends State<_StationBody> {
+  late final _name = TextEditingController(text: widget.station?.name);
+  late final _url = TextEditingController(text: widget.station?.streamUrl);
+  bool _busy = false;
+  String? _error;
+
+  @override
+  void dispose() {
+    _name.dispose();
+    _url.dispose();
+    super.dispose();
+  }
+
+  Future<void> _save() async {
+    final url = _url.text.trim();
+    final uri = Uri.tryParse(url);
+    if (uri == null ||
+        !(uri.isScheme('http') || uri.isScheme('https')) ||
+        uri.host.isEmpty) {
+      setState(() => _error = 'Enter an http or https stream URL');
+      return;
+    }
+    final old = widget.station;
+    final typed = _name.text.trim();
+    final name = typed.isEmpty ? old?.name ?? 'My station' : typed;
+    setState(() {
+      _busy = true;
+      _error = null;
+    });
+    try {
+      if (old == null) {
+        await app.api!.createStation(name, url);
+      } else {
+        final station = Station(old.id, name, url, old.homePageUrl);
+        await app.api!.updateStation(station);
+        app.stationChanged(station);
+      }
+    } on SubsonicError catch (e) {
+      if (!mounted) return toast(e.message);
+      return setState(() {
+        _busy = false;
+        _error = e.message;
+      });
+    }
+    app.fresh.value++;
+    toast(old == null ? 'Station added' : 'Station saved');
+    if (mounted) Navigator.pop(context);
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final t = UT.of(context);
+    final adding = widget.station == null;
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        Text('Name', style: ts(13, 600, color: t.tx2)),
+        const SizedBox(height: 8),
+        UtField(controller: _name, hint: widget.station?.name ?? 'My station'),
+        const SizedBox(height: 14),
+        Text('Stream URL', style: ts(13, 600, color: t.tx2)),
+        const SizedBox(height: 8),
+        UtField(
+          controller: _url,
+          hint: 'https://stream.example.org/live.mp3',
+          keyboard: TextInputType.url,
+        ),
+        const SizedBox(height: 14),
+        Text(
+          'Saved on your server as an internet radio station, so every Undertone app sees it.',
+          style: ts(12, 400, color: t.tx3, height: 1.45),
+        ),
+        if (_error != null) _SheetError(_error!),
+        const SizedBox(height: 14),
+        PillButton(
+          adding ? 'Add station' : 'Save',
+          onTap: _busy ? null : _save,
+        ),
+      ],
+    );
+  }
+}
+
+class _SheetError extends StatelessWidget {
+  const _SheetError(this.text);
+  final String text;
+
+  @override
+  Widget build(BuildContext context) => Padding(
+    padding: const EdgeInsets.only(top: 8),
+    child: Text(
+      text,
+      style: ts(13, 500, color: danger(UT.of(context)), height: 1.4),
+    ),
+  );
+}
+
+/// What can be done with an internet radio station of the server.
+Future<void> showStationMoreSheet(BuildContext context, Station station) =>
+    showUtSheet<void>(
+      context,
+      builder: (_) => _StationMoreBody(caller: context, station: station),
+    );
+
+class _StationMoreBody extends StatefulWidget {
+  const _StationMoreBody({required this.caller, required this.station});
+  final BuildContext caller;
+  final Station station;
+
+  @override
+  State<_StationMoreBody> createState() => _StationMoreBodyState();
+}
+
+class _StationMoreBodyState extends State<_StationMoreBody> {
+  /// Deleting asks first: the station goes for every user of the server, and
+  /// its URL with it.
+  bool _deleting = false;
+  bool _busy = false;
+  String? _error;
+
+  void _edit() {
+    final caller = widget.caller;
+    Navigator.pop(context);
+    if (caller.mounted) showStationSheet(caller, widget.station);
+  }
+
+  Future<void> _delete() async {
+    setState(() {
+      _busy = true;
+      _error = null;
+    });
+    try {
+      await app.api!.deleteStation(widget.station.id);
+    } on SubsonicError catch (e) {
+      if (!mounted) return toast(e.message);
+      return setState(() {
+        _busy = false;
+        _error = e.message;
+      });
+    }
+    app.stationDeleted(widget.station.id);
+    app.fresh.value++;
+    toast('Station deleted');
+    if (mounted) Navigator.pop(context);
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final t = UT.of(context);
+    final s = widget.station;
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        _Header(
+          artId: null,
+          title: s.name,
+          sub: s.streamUrl,
+          icon: Icons.sensors_rounded,
+        ),
+        const SizedBox(height: 4),
+        if (!_deleting) ...[
+          _ActionRow(Icons.edit_outlined, 'Edit station', _edit),
+          _ActionRow(
+            Icons.delete_outline_rounded,
+            'Delete station',
+            () => setState(() => _deleting = true),
+          ),
+        ] else ...[
+          const SizedBox(height: 8),
+          Text(
+            'Delete this station from your server? It goes for everyone who uses it.',
+            style: ts(14, 400, color: t.tx2, height: 1.45),
+          ),
+          if (_error != null) _SheetError(_error!),
+          const SizedBox(height: 14),
+          PillButton('Delete', onTap: _busy ? null : _delete),
+          const SizedBox(height: 8),
+          PillButton(
+            'Keep it',
+            filled: false,
+            onTap: _busy ? null : () => Navigator.pop(context),
+          ),
+        ],
       ],
     );
   }
