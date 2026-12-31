@@ -240,6 +240,7 @@ class MiniPlayer extends StatelessWidget {
         if (!app.hasMedia) return const SizedBox();
         final song = app.current;
         final live = app.live;
+        final onAir = app.onAir;
         final tint = app.tint(t);
         final bg = app.dynamicColor && app.artColor != null ? tint.bg : t.s2;
         final total = Duration(seconds: song?.duration ?? 0);
@@ -288,8 +289,13 @@ class MiniPlayer extends StatelessWidget {
                                 const SizedBox(width: 10),
                                 Expanded(
                                   child: TwoLine(
-                                    live?.name ?? song!.title,
-                                    live != null
+                                    onAir?.title ?? live?.name ?? song!.title,
+                                    onAir != null
+                                        ? [
+                                            ?onAir.artist,
+                                            live!.name,
+                                          ].join(' · ')
+                                        : live != null
                                         ? 'Live radio'
                                         : [
                                             song!.artist,

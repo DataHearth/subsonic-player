@@ -12,6 +12,7 @@ import 'package:shared_preferences/shared_preferences.dart';
 
 import 'cache.dart';
 import 'offline.dart';
+import 'stream_check.dart';
 import 'subsonic.dart';
 import 'theme.dart';
 
@@ -187,6 +188,32 @@ class AppState extends ChangeNotifier with Offline {
   Station? live;
   List<Station> _liveSet = const [];
 
+  /// What the station in [live] says it is playing, null when it says
+  /// nothing. Only Android's player reads it, and not from HLS streams.
+  OnAir? get onAir {
+    final said = live == null || _icy == _staleIcy ? null : _icy;
+    final now = OnAir.parse(said);
+    return now?.title == live?.name ? null : now;
+  }
+
+  String? _icy;
+
+  /// The player goes on repeating the last title of the station before until
+  /// the new one gives its first, which many never do.
+  String? _staleIcy;
+  String? _stationUrl;
+
+  /// The station whose failure to load [_loadStation] tells itself.
+  Station? _loadingStation;
+
+  @visibleForTesting
+  void icyChanged(String? title) {
+    if (title == _icy) return;
+    _icy = title;
+    if (title != _staleIcy) _staleIcy = null;
+    if (live != null) notifyListeners();
+  }
+
   /// Dominant colour of the current artwork, null until it is known.
   Color? artColor;
 
@@ -240,7 +267,12 @@ class AppState extends ChangeNotifier with Offline {
     player.processingStateStream.listen((s) {
       if (s == ProcessingState.completed) _heardEnds(next: _heard);
     });
-    player.errorStream.listen((e) => toast('Playback error: ${e.message}'));
+    player.icyMetadataStream.listen((m) => icyChanged(m?.info?.title));
+    player.errorStream.listen((e) {
+      if (live == null || !identical(live, _loadingStation)) {
+        toast('Playback error: ${e.message}');
+      }
+    });
   }
 
   @override
@@ -686,19 +718,43 @@ class AppState extends ChangeNotifier with Offline {
     await _loadStation(station);
   }
 
+  /// A link that fails is looked at: one to a playlist file, as other apps
+  /// save them, plays the stream it names; for the others, it tells why.
   Future<void> _loadStation(Station station) async {
-    try {
-      await player.setAudioSources([
-        AudioSource.uri(
-          Uri.parse(station.streamUrl),
-          tag: MediaItem(id: station.id, title: station.name),
-        ),
-      ]);
-    } on Exception catch (e) {
-      if (identical(live, station)) {
-        unawaited(player.pause());
-        toast('Can’t play ${station.name}: $e');
+    final link = station.streamUrl;
+    if (link != _stationUrl) _staleIcy = _icy;
+    _stationUrl = link;
+    // What went wrong, if anything did.
+    Future<Object?> load(String url) async {
+      try {
+        await player.setAudioSources([
+          AudioSource.uri(
+            Uri.parse(url),
+            tag: MediaItem(id: station.id, title: station.name),
+          ),
+        ]);
+      } on PlayerInterruptedException {
+        // Something else was played meanwhile, or the same station again.
+      } on Exception catch (e) {
+        return e;
       }
+      return null;
+    }
+
+    _loadingStation = station;
+    var error = await load(link);
+    if (error != null && identical(live, station)) {
+      final found = await checkStream(link);
+      if (found.problem != null) {
+        error = found.problem;
+      } else if (found.url != link && identical(live, station)) {
+        error = await load(found.url);
+      }
+    }
+    if (identical(_loadingStation, station)) _loadingStation = null;
+    if (error != null && identical(live, station)) {
+      unawaited(player.pause());
+      toast('Can’t play ${station.name}: $error');
     }
   }
 

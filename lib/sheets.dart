@@ -5,6 +5,7 @@ import 'album.dart';
 import 'app.dart';
 import 'jam.dart';
 import 'offline.dart';
+import 'stream_check.dart';
 import 'subsonic.dart';
 import 'theme.dart';
 import 'unwired.dart';
@@ -1451,16 +1452,29 @@ class _StationBodyState extends State<_StationBody> {
     super.dispose();
   }
 
+  /// The link whose check raised a doubt: it is saved if asked again.
+  String? _doubted;
+
   Future<void> _save() async {
-    final url = _url.text.trim();
-    final uri = Uri.tryParse(url);
-    if (uri == null ||
-        !(uri.isScheme('http') || uri.isScheme('https')) ||
-        uri.host.isEmpty) {
-      setState(() => _error = 'Enter an http or https stream URL');
-      return;
-    }
+    var url = _url.text.trim();
     final old = widget.station;
+    // Not checked for a new name alone, nor once the user insists.
+    if (url != old?.streamUrl && url != _doubted) {
+      setState(() {
+        _busy = true;
+        _error = null;
+      });
+      final found = await checkStream(url);
+      if (!mounted) return;
+      if (found.problem != null) {
+        return setState(() {
+          _busy = false;
+          _error = found.problem;
+          _doubted = found.refused ? null : url;
+        });
+      }
+      url = found.url;
+    }
     final typed = _name.text.trim();
     final name = typed.isEmpty ? old?.name ?? 'My station' : typed;
     setState(() {
@@ -1504,6 +1518,10 @@ class _StationBodyState extends State<_StationBody> {
           controller: _url,
           hint: 'https://stream.example.org/live.mp3',
           keyboard: TextInputType.url,
+          onChanged: (_) {
+            if (_error == null) return;
+            setState(() => _error = _doubted = null);
+          },
         ),
         const SizedBox(height: 14),
         Text(
@@ -1513,7 +1531,11 @@ class _StationBodyState extends State<_StationBody> {
         if (_error != null) _SheetError(_error!),
         const SizedBox(height: 14),
         PillButton(
-          adding ? 'Add station' : 'Save',
+          _doubted != null
+              ? 'Save anyway'
+              : adding
+              ? 'Add station'
+              : 'Save',
           onTap: _busy ? null : _save,
         ),
       ],

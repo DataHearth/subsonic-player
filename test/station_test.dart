@@ -9,7 +9,10 @@ import 'package:material_ui/material_ui.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:subsonic_player/app.dart';
 import 'package:subsonic_player/library.dart';
+import 'package:subsonic_player/main.dart';
+import 'package:subsonic_player/now_playing.dart';
 import 'package:subsonic_player/radio.dart';
+import 'package:subsonic_player/stream_check.dart';
 import 'package:subsonic_player/subsonic.dart';
 import 'package:subsonic_player/theme.dart';
 import 'package:subsonic_player/widgets.dart';
@@ -92,7 +95,39 @@ Finder _tap(String label) =>
 
 Future<void> _press(WidgetTester tester, Finder what) async {
   await tester.tap(what);
+  // The check of a link reads a stream, whose end the test's fake clock does
+  // not see.
+  for (var i = 0; i < 4; i++) {
+    await tester.runAsync(
+      () => Future<void>.delayed(const Duration(milliseconds: 5)),
+    );
+    await tester.pump();
+  }
   await tester.pumpAndSettle();
+}
+
+/// The web the stations' links lead to.
+Future<http.Response> _radio(http.Request req) async {
+  final (int status, String type, String body) = switch (req.url.path) {
+    '/fip' || '/rock' || '/groove' => (200, 'audio/mpeg', 'ID3'),
+    '/live.pls' => (
+      200,
+      'audio/x-scpls',
+      '[playlist]\nNumberOfEntries=2\nFile1=https://radio.example.org/fip\n'
+          'Title1=FIP\nFile2=https://radio.example.org/rock\n',
+    ),
+    '/live.m3u' => (200, 'audio/x-mpegurl', '#EXTM3U\n#EXTINF:-1,FIP\nfip\n'),
+    '/loop.m3u' => (200, 'audio/x-mpegurl', 'loop.m3u\n'),
+    '/hls/index.m3u8' || '/hls/play' => (
+      200,
+      'application/vnd.apple.mpegurl',
+      '#EXTM3U\n#EXT-X-VERSION:3\n#EXT-X-STREAM-INF:BANDWIDTH=1\nlow.m3u8\n',
+    ),
+    '/site' => (200, 'text/html; charset=utf-8', '<!DOCTYPE html><html>'),
+    '/down' => throw http.ClientException('refused'),
+    _ => (404, 'text/plain', 'no'),
+  };
+  return http.Response(body, status, headers: {'content-type': type});
 }
 
 Finder _field(int i) => find.byType(TextField).at(i);
@@ -113,6 +148,7 @@ void main() {
 
   setUp(() {
     asked.clear();
+    streamClient = () => MockClient(_radio);
     _admin = true;
     _stations
       ..clear()
@@ -220,5 +256,115 @@ void main() {
       Station('st-1', 'FIP Rock', 'https://radio.example.org/rock'),
     );
     expect((await next.stations(kept: true)).single.name, 'FIP Rock');
+  });
+
+  group('the check of a link', () {
+    const at = 'https://radio.example.org';
+
+    test('takes a stream as it is', () async {
+      expect(await checkStream('$at/fip'), (
+        url: '$at/fip',
+        problem: null,
+        refused: false,
+      ));
+      expect((await checkStream('$at/hls/index.m3u8')).url, contains('.m3u8'));
+    });
+
+    test('follows a playlist file to its stream', () async {
+      expect((await checkStream('$at/live.pls')).url, '$at/fip');
+      expect((await checkStream('$at/live.m3u')).url, '$at/fip');
+      expect((await checkStream('$at/loop.m3u')).refused, isTrue);
+    });
+
+    test('marks HLS without its extension for the player', () async {
+      expect((await checkStream('$at/hls/play')).url, '$at/hls/play#live.m3u8');
+    });
+
+    test('refuses web pages, and only doubts the rest', () async {
+      for (final link in [
+        '$at/site',
+        'https://www.youtube.com/watch?v=x',
+        'https://youtu.be/x',
+        'ftp://radio.example.org/fip',
+      ]) {
+        expect((await checkStream(link)).refused, isTrue, reason: link);
+      }
+      for (final link in ['$at/gone', '$at/down']) {
+        final found = await checkStream(link);
+        expect(found.problem, isNotNull, reason: link);
+        expect(found.refused, isFalse, reason: link);
+      }
+    });
+  });
+
+  testWidgets('a web page is refused, a doubtful link is saved if asked '
+      'again', (tester) async {
+    await _pump(tester, const LibraryScreen());
+    await _press(tester, _tap('Options for FIP'));
+    await _press(tester, find.text('Edit station'));
+    await tester.enterText(_field(1), 'https://www.youtube.com/watch?v=x');
+    await _press(tester, find.text('Save'));
+    expect(find.textContaining('A YouTube link'), findsOneWidget);
+    expect(find.text('Save anyway'), findsNothing);
+
+    await tester.enterText(_field(1), 'https://radio.example.org/down');
+    await tester.pump();
+    expect(find.textContaining('A YouTube link'), findsNothing);
+    await _press(tester, find.text('Save'));
+    expect(_stations['st-1']!['streamUrl'], endsWith('/fip'));
+    await _press(tester, find.text('Save anyway'));
+    expect(_stations['st-1']!['streamUrl'], endsWith('/down'));
+  });
+
+  testWidgets('a playlist file is saved as the stream it names', (
+    tester,
+  ) async {
+    await _pump(tester, const LibraryScreen());
+    await _press(tester, _tap('Options for FIP'));
+    await _press(tester, find.text('Edit station'));
+    await tester.enterText(_field(1), 'https://radio.example.org/live.pls');
+    await _press(tester, find.text('Save'));
+    expect(_stations['st-1']!['streamUrl'], 'https://radio.example.org/fip');
+  });
+
+  test('the title a stream carries is read as artist and title', () {
+    (String?, String?) read(String? s) {
+      final now = OnAir.parse(s);
+      return (now?.title, now?.artist);
+    }
+
+    expect(read('Pantera - Walk'), ('Walk', 'Pantera'));
+    expect(read('AC/DC - T.N.T. - Live'), ('T.N.T. - Live', 'AC/DC'));
+    expect(read('Le journal'), ('Le journal', null));
+    for (final nothing in [null, '', ' - ', '-']) {
+      expect(read(nothing), (null, null));
+    }
+  });
+
+  testWidgets('the song on air shows in both players, and not on the next '
+      'station', (tester) async {
+    app.live = Station.fromJson(_stations['st-1']!);
+    app.icyChanged('Pantera - Walk');
+    await _pump(tester, const MiniPlayer());
+    expect(find.text('Walk'), findsOneWidget);
+    expect(find.text('Pantera · FIP'), findsOneWidget);
+    await _pump(tester, const NowPlayingScreen());
+    expect(find.text('Walk'), findsOneWidget);
+    expect(find.text('Pantera'), findsOneWidget);
+    expect(find.text('FIP'), findsOneWidget);
+
+    app.icyChanged('FIP');
+    expect(app.onAir, isNull);
+
+    app.icyChanged('Pantera - Walk');
+    // The player never finishes loading a station in a test.
+    app
+        .playStation(Station('st-2', 'Nova', 'https://radio.example.org/nova'))
+        .ignore();
+    expect(app.onAir, isNull);
+    app.icyChanged('Orelsan - Basique');
+    expect(app.onAir?.title, 'Basique');
+    app.player.pause().ignore();
+    await tester.pumpAndSettle();
   });
 }

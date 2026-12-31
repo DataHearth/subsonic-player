@@ -245,6 +245,27 @@ class Station {
   final String? homePageUrl;
 }
 
+/// The song a live station says it is playing.
+class OnAir {
+  const OnAir(this.title, [this.artist]);
+
+  /// Reads the title an Icecast or Shoutcast stream carries: one text,
+  /// "Artist - Title" by custom only.
+  static OnAir? parse(String? said) {
+    final text = said?.trim() ?? '';
+    // What a station with nothing to say sends.
+    if (text.replaceAll(RegExp(r'[-\s]'), '').isEmpty) return null;
+    final at = text.indexOf(' - ');
+    if (at <= 0) return OnAir(text);
+    final title = text.substring(at + 3).trim();
+    final artist = text.substring(0, at).trim();
+    return title.isEmpty ? OnAir(artist) : OnAir(title, artist);
+  }
+
+  final String title;
+  final String? artist;
+}
+
 class Genre {
   Genre.fromJson(Json j)
     : name = j['value'] as String? ?? '',

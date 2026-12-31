@@ -91,8 +91,11 @@ class _NowPlayingScreenState extends State<NowPlayingScreen> {
     // width; 432 is that same width at the 480 column cap in main.dart.
     final coverSize = width < 432 ? width : 432.0;
     final next = app.upNext.firstOrNull;
-    final title = station?.name ?? song!.title;
-    final subtitle = station != null ? 'Live radio' : song!.artist;
+    final onAir = station == null ? null : app.onAir;
+    final title = onAir?.title ?? station?.name ?? song!.title;
+    final subtitle = station != null
+        ? onAir?.artist ?? 'Live radio'
+        : song!.artist;
 
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -115,12 +118,20 @@ class _NowPlayingScreenState extends State<NowPlayingScreen> {
                   mainAxisAlignment: MainAxisAlignment.center,
                   children: [
                     Text(
-                      station != null ? 'LISTENING TO' : 'PLAYING FROM',
+                      onAir != null
+                          ? 'LIVE RADIO'
+                          : station != null
+                          ? 'LISTENING TO'
+                          : 'PLAYING FROM',
                       style: ts(11, 600, color: tint.ink2, spacing: 1),
                     ),
                     const SizedBox(height: 2),
                     Text(
-                      station != null ? 'Internet radio' : app.from,
+                      onAir != null
+                          ? station!.name
+                          : station != null
+                          ? 'Internet radio'
+                          : app.from,
                       style: ts(13, 700, color: tint.ink),
                     ),
                   ],
