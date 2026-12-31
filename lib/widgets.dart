@@ -782,7 +782,11 @@ mixin Refresh<T extends StatefulWidget> on State<T> {
   /// to yet as uncaught. The builder still gets the error.
   void reload();
 
-  void _fresh() => setState(reload);
+  // Not `setState(reload)`: a [reload] written with an arrow gives back the
+  // future it assigns, and setState refuses one.
+  void _fresh() => setState(() {
+    reload();
+  });
 
   @override
   void initState() {
