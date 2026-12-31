@@ -511,6 +511,7 @@ class _ArtistBodyState extends State<_ArtistBody> {
             builder: (context, box) => SliverPersistentHeader(
               pinned: true,
               delegate: _PhotoHeader(
+                t: t,
                 photo: photo,
                 name: artist.name,
                 sub: albums,
@@ -667,6 +668,7 @@ class _AddTap extends StatelessWidget {
 /// folds it into a bar that keeps the buttons and the name.
 class _PhotoHeader extends SliverPersistentHeaderDelegate {
   const _PhotoHeader({
+    required this.t,
     required this.photo,
     required this.name,
     required this.sub,
@@ -675,6 +677,7 @@ class _PhotoHeader extends SliverPersistentHeaderDelegate {
     required this.onAdd,
     required this.onError,
   });
+  final UT t;
   final ImageProvider photo;
   final String name, sub;
 
@@ -693,7 +696,6 @@ class _PhotoHeader extends SliverPersistentHeaderDelegate {
 
   @override
   Widget build(BuildContext context, double shrink, bool overlaps) {
-    final t = UT.of(context);
     final folded = (shrink / (maxExtent - minExtent)).clamp(0.0, 1.0);
     // The name on the photo is gone before the bar's comes in.
     final onPhoto = (1 - folded * 2).clamp(0.0, 1.0);
@@ -861,6 +863,7 @@ class _PhotoHeader extends SliverPersistentHeaderDelegate {
 
   @override
   bool shouldRebuild(_PhotoHeader old) =>
+      t != old.t ||
       photo != old.photo ||
       name != old.name ||
       sub != old.sub ||

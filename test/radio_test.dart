@@ -118,7 +118,11 @@ const RadioTuning _tuning = (seeds: ['ar-1'], eras: [1980], discovery: 3);
 
 List<String> _ids() => [for (final s in app.queue) s.id];
 
-Future<void> _pump(WidgetTester tester, Widget screen) async {
+Future<void> _pump(
+  WidgetTester tester,
+  Widget screen, [
+  Brightness brightness = Brightness.dark,
+]) async {
   tester.view
     ..physicalSize = const Size(800, 4000)
     ..devicePixelRatio = 1;
@@ -126,7 +130,7 @@ Future<void> _pump(WidgetTester tester, Widget screen) async {
   await tester.pumpWidget(
     MaterialApp(
       scaffoldMessengerKey: messengerKey,
-      theme: buildTheme(Brightness.dark),
+      theme: buildTheme(brightness),
       home: Scaffold(body: screen),
     ),
   );
@@ -331,6 +335,23 @@ void main() {
     await tester.pumpAndSettle();
     expect(height(), 50 + 48);
     expect(tester.getTopLeft(find.byType(IconTap).first).dy, greaterThan(49));
+  });
+
+  testWidgets('a theme change repaints the photo header', (tester) async {
+    _photo = 'ar-theme';
+    final file = cacheFile('covers', '${_server.base} ar-theme 1200');
+    file.parent.createSync(recursive: true);
+    file.writeAsBytesSync(_pixel);
+    Future<Color?> name(Brightness brightness) async {
+      await _pump(tester, const ArtistScreen('ar-1'), brightness);
+      await tester.runAsync(() => Future<void>.delayed(_diskTime));
+      await tester.pumpAndSettle();
+      expect(find.byType(SliverPersistentHeader), findsOneWidget);
+      return tester.widget<Text>(find.text('Helloween').first).style!.color;
+    }
+
+    expect(await name(Brightness.light), UT.lightTokens.tx);
+    expect(await name(Brightness.dark), UT.darkTokens.tx);
   });
 
   testWidgets('an artist whose photo does not load has the plain header', (
